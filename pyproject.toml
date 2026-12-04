@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stormwatch-blr"
+version = "0.1.0"
+description = "Storm-time tree inspection planning for Bengaluru (Advanced Algorithms project)"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "pyarrow>=14",
+    "pyproj>=3.6",
+    "requests>=2.31",
+    "matplotlib>=3.8",
+    "numba>=0.59",
+    "scikit-learn>=1.4",
+    "lightgbm>=4.3",
+    "pulp>=2.8",
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "pydantic>=2.6",
+]
+
+[project.optional-dependencies]
+osm = ["osmnx>=1.9", "geopandas>=0.14", "shapely>=2.0"]
+api-test = ["httpx>=0.27"]
+dev = [
+    "pytest>=8",
+    "hypothesis>=6.100",
+    "pytest-benchmark>=4",
+    "scipy>=1.11",
+    "networkx>=3.2",
+    "ruff>=0.4",
+    "black>=24",
+]
+
+[tool.setuptools.packages.find]
+include = ["stormwatch*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.black]
+line-length = 100
+target-version = ["py311"]

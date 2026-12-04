@@ -1,0 +1,15 @@
+# Phase 1: database only. API and web services are added in Phase 8.
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: stormwatch
+      POSTGRES_USER: stormwatch
+      POSTGRES_PASSWORD: stormwatch  # local dev only
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./stormwatch/io/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:

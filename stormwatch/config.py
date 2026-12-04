@@ -1,0 +1,148 @@
+"""Central configuration. No magic numbers elsewhere in stormwatch/ (see the project rules)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA_RAW = ROOT / "data" / "raw"
+DATA_PROCESSED = ROOT / "data" / "processed"
+FIGURES = ROOT / "report" / "figures"
+BENCH_RESULTS = ROOT / "bench" / "results"
+
+# Coordinate reference systems.
+CRS_WGS84 = "EPSG:4326"
+CRS_UTM43N = "EPSG:32643"  # metres, used for all distance computations
+
+# ---------------------------------------------------------------- dev subset
+# Phase 1: restrict the pipeline to one ward while developing.
+DEV_MODE = True
+DEV_WARD = "Jayanagar East"  # name in the 225-ward map (old Jayanagar is split up)
+# (west, south, east, north) in WGS84. Fallback box around Jayanagar, used for
+# OSM / Open-Meteo downloads only when no ward boundary file names DEV_WARD.
+DEV_BBOX = (77.572, 12.915, 77.600, 12.945)
+# Whole-city box for non-dev runs.
+CITY_BBOX = (77.45, 12.83, 77.78, 13.14)
+
+
+def active_bbox() -> tuple[float, float, float, float]:
+    """Bounding box (west, south, east, north) for the current mode."""
+    return DEV_BBOX if DEV_MODE else CITY_BBOX
+
+
+# ---------------------------------------------------------------- cleaning (SPEC 4)
+DEDUP_RADIUS_M = 0.5  # step 1: duplicate points within this radius, same species
+SPECIES_MAX_EDIT = 3  # step 2: max edit distance to accept a canonical species match
+SNAP_MAX_DIST_M = 25.0  # step 3: trees farther than this from a road get impact 0
+SNAP_SAMPLE_STEP_M = 10.0  # spacing of sample points along edges for the k-d tree
+SNAP_CANDIDATES = 8  # nearest edge-sample points examined per tree
+
+# ---------------------------------------------------------------- road graph
+OSM_NETWORK_TYPE = "drive"
+# Default speeds (km/h) by OSM highway class when maxspeed is missing.
+ROAD_CLASS_SPEED_KMH: dict[str, float] = {
+    "motorway": 60.0,
+    "trunk": 45.0,
+    "primary": 35.0,
+    "secondary": 30.0,
+    "tertiary": 25.0,
+    "unclassified": 20.0,
+    "residential": 20.0,
+    "living_street": 10.0,
+    "service": 15.0,
+}
+DEFAULT_SPEED_KMH = 20.0
+HOSPITAL_TAGS = {"amenity": ["hospital"]}
+FIRE_STATION_TAGS = {"amenity": ["fire_station"]}
+POWER_LINE_TAGS = {"power": ["line", "minor_line"]}
+HOSPITAL_SEARCH_KM = 8.0  # SPEC 5.2: hospitals within 8 km of the ward are sinks
+OSM_RETRIES = 5  # extra attempts after an Overpass server error (exponential backoff)
+OSM_RETRY_WAIT_S = 15.0  # first backoff wait; doubles each attempt
+# Overpass endpoint (None = OSMnx default, overpass-api.de, often at capacity).
+OVERPASS_URL: str | None = None
+
+# ---------------------------------------------------------------- weather
+OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+OPEN_METEO_HOURLY = ("wind_speed_10m", "wind_gusts_10m", "precipitation")
+WEATHER_GRID_STEP_DEG = 0.05  # ~5.5 km; Open-Meteo native grid is ~1-11 km
+WEATHER_FORECAST_DAYS = 2
+HTTP_TIMEOUT_S = 30.0
+
+# ---------------------------------------------------------------- shortest paths (SPEC 5.1)
+# Hot loops (Dijkstra, A*) run under numba @njit; False runs the identical source as plain
+# Python, which is slower but easier to step through for the report.
+USE_NUMBA = True
+N_LANDMARKS = 16  # ALT landmarks, farthest-point selection
+LANDMARK_SEED = 0  # picks the first landmark; later ones are deterministic
+MAX_MATRIX_CANDIDATES = 2000  # SPEC 5.1: dense travel matrix for M <= 2000 candidates
+BENCH_N_PAIRS = 1000  # random (s, t) pairs for the Dijkstra vs ALT benchmark
+BENCH_N_PAIRS_PY = 100  # subset for the slow plain-Python variants (heap comparison)
+BENCH_SEED = 42
+
+# ---------------------------------------------------------------- impact / max-flow (SPEC 5.2)
+FLOW_EPS = 1e-9  # residual capacities at or below this count as saturated
+# Per-lane flow constant (vehicles/hour/lane) by OSM class: arterial > residential.
+FLOW_PER_LANE_VPH: dict[str, float] = {
+    "motorway": 1800.0,
+    "trunk": 1600.0,
+    "primary": 1400.0,
+    "secondary": 1200.0,
+    "tertiary": 1000.0,
+    "unclassified": 700.0,
+    "residential": 600.0,
+    "living_street": 300.0,
+    "service": 300.0,
+}
+DEFAULT_FLOW_PER_LANE_VPH = 600.0
+# Lanes assumed when OSM has no `lanes` tag (93% of dev-ward edges); "_link" classes use
+# their parent class.
+DEFAULT_LANES: dict[str, float] = {
+    "motorway": 3.0,
+    "trunk": 3.0,
+    "primary": 2.0,
+    "secondary": 2.0,
+    "tertiary": 1.0,
+    "residential": 1.0,
+}
+DEFAULT_LANES_OTHER = 1.0
+LANE_WIDTH_M = 3.5  # road width = lanes x lane width (for the tree blocking term)
+# Road classes whose nodes count as homes (super-source side of the ward network).
+RESIDENTIAL_CLASSES = frozenset({"residential", "living_street", "unclassified", "service"})
+DETOUR_TOP_FRAC = 0.05  # exact detour cost for the top 5% of edges by criticality
+# The census carries no tree heights; this ASSUMED height (not data) is used when height_m is
+# missing, and such trees are flagged height_assumed=True.
+DEFAULT_TREE_HEIGHT_M = 10.0
+POWER_LINE_WEIGHT = 0.5  # added to w_i when a power line lies within the tree's height
+BENCH_FLOW_SIZES = (50, 200, 800)  # random-graph node counts for the max-flow benchmark
+BENCH_FLOW_DEGREE = 4  # random-graph average out-degree
+BENCH_FLOW_REPEATS = 5
+
+# ---------------------------------------------------------------- planning (later phases)
+RHO = 0.7  # risk reduction from an inspection (SPEC 5.5)
+LAMBDA = 1.0  # concavity of the harm surrogate (SPEC 5.5)
+ALPHA = 0.1  # conformal miscoverage level (SPEC 6.4)
+ALNS_TIME_BUDGET_S = 5.0
+REPLAN_TIME_BUDGET_S = 2.0
+
+
+@dataclass(frozen=True)
+class CensusColumns:
+    """Candidate attribute names in the OpenCity census KMZ, matched case-insensitively."""
+
+    species: tuple[str, ...] = ("species", "tree_name", "treename", "common_name", "name")
+    girth: tuple[str, ...] = ("girth", "girth_cm", "girth_in_cm", "gbh")
+    height: tuple[str, ...] = ("height", "height_m", "height_in_m")
+    ward: tuple[str, ...] = ("ward", "ward_name", "wardname", "wardnumber", "ward_number")
+    zone: tuple[str, ...] = ("zone", "zone_name", "census_zone")
+    census_id: tuple[str, ...] = ("kgistreeid", "tree_id", "objectid")
+
+
+CENSUS_COLUMNS = CensusColumns()
+# Census species values that mean "not recorded" (the 2025-26 export uses "Others").
+UNKNOWN_SPECIES = frozenset({"others", "other", "unknown", "na", "nil", "none"})
+# Census records whose ID contains this are system load-test entries, not trees.
+CENSUS_TEST_ID_MARKER = "loadtesting"
+# Margin (degrees, ~550 m) added around the dev ward polygon when downloading OSM roads,
+# so trees near the ward edge can still snap to roads just outside it.
+DEV_BBOX_MARGIN_DEG = 0.005
