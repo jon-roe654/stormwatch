@@ -249,6 +249,7 @@ ALNS_SEGMENT = 50  # iterations between weight updates
 ALNS_T0_FRAC = 0.05  # initial SA temperature as a fraction of the initial objective
 ALNS_COOLING = 0.999
 ALNS_SEED = 0
+ALNS_REMOVAL_TABU = True  # repair first without the trees just removed (see plan/alns.py)
 ILP_MAX_TREES = 40
 ILP_MAX_CREWS = 3
 ILP_TIME_LIMIT_S = 60.0

@@ -7,7 +7,10 @@ Idea (Ropke & Pisinger 2006): start from greedy insertion; each iteration
   destroy 10-30% of stops with an operator picked by adaptive roulette weight:
     random | worst-ratio (lowest loss / time saved) | Shaw-related (stops close to a random
     seed stop in travel time) | route removal (empty one crew);
-  repair with greedy insertion (gain / delta-time) or regret-2 insertion;
+  repair with greedy insertion (gain / delta-time) or regret-2 insertion, first WITHOUT
+    the trees just removed (removal tabu), then with them: greedy insertion is
+    deterministic, so without the tabu it puts the removed trees straight back and the
+    search cycles on its start (measured: ~80% of iterations rebuilt the same tree set);
   local search: 2-opt within routes, relocate within / between routes, then re-insert;
   accept by simulated annealing on F (T0 = ALNS_T0_FRAC x initial F, geometric cooling);
   operator scores: new best 33, improved 9, accepted 3; every ALNS_SEGMENT iterations
@@ -35,10 +38,11 @@ DESTROY = ("random", "worst", "shaw", "route")
 REPAIR = ("greedy", "regret")
 
 
-def _destroy(sol: Solution, op: str, rng: np.random.Generator) -> None:
+def _destroy(sol: Solution, op: str, rng: np.random.Generator) -> list[int]:
+    """Remove stops with operator `op`; returns the removed trees."""
     stops = [i for r in sol.routes for i in r]
     if not stops:
-        return
+        return []
     lo, hi = config.ALNS_REMOVE_FRAC
     k = max(1, round(rng.uniform(lo, hi) * len(stops)))
     if op == "random":
@@ -62,6 +66,7 @@ def _destroy(sol: Solution, op: str, rng: np.random.Generator) -> None:
         out = list(nonempty[int(rng.integers(len(nonempty)))])
     for i in out:
         sol.remove(int(i))
+    return [int(i) for i in out]
 
 
 def _pick(weights: np.ndarray, rng: np.random.Generator) -> int:
@@ -83,24 +88,32 @@ def alns(inst: Instance, budget_s: float = config.ALNS_TIME_BUDGET_S, mode: str 
     ud, ur = np.zeros(len(DESTROY)), np.zeros(len(REPAIR))
     s_best, s_imp, s_acc = config.ALNS_SCORES
     t0, it, history = time.perf_counter(), 0, []
+    log = {op: {"used": 0, "accepted": 0, "improved": 0, "new_best": 0} for op in DESTROY}
     while time.perf_counter() - t0 < budget_s and (max_iter is None or it < max_iter):
         it += 1
         old_routes, old_v = [list(r) for r in cur.routes], cur.value
         d, r = _pick(wd, rng), _pick(wr, rng)
-        _destroy(cur, DESTROY[d], rng)
+        removed = _destroy(cur, DESTROY[d], rng)
         two_opt(cur)
         relocate(cur)
-        greedy_insertion(cur, regret=REPAIR[r] == "regret")
+        regret = REPAIR[r] == "regret"
+        if config.ALNS_REMOVAL_TABU:
+            greedy_insertion(cur, pool=np.setdiff1d(np.arange(inst.n), removed), regret=regret)
+        greedy_insertion(cur, regret=regret)
         new_v = cur.value
         score = 0.0
         if new_v > best_v + 1e-12:
             best_routes, best_v, score = [list(x) for x in cur.routes], new_v, s_best
+            log[DESTROY[d]]["new_best"] += 1
         elif new_v > old_v + 1e-12:
             score = s_imp
+            log[DESTROY[d]]["improved"] += 1
         elif rng.random() < math.exp((new_v - old_v) / temp):
             score = s_acc
+            log[DESTROY[d]]["accepted"] += 1
         else:
             cur = Solution(inst, obj, old_routes)  # reject: restore
+        log[DESTROY[d]]["used"] += 1
         sd[d] += score
         sr[r] += score
         ud[d] += 1
@@ -115,5 +128,6 @@ def alns(inst: Instance, budget_s: float = config.ALNS_TIME_BUDGET_S, mode: str 
     best = Solution(inst, obj, best_routes)
     stats = {"iterations": it, "seconds": time.perf_counter() - t0, "best": best_v,
              "destroy_weights": dict(zip(DESTROY, wd.round(3))),
-             "repair_weights": dict(zip(REPAIR, wr.round(3))), "history": history}
+             "repair_weights": dict(zip(REPAIR, wr.round(3))), "history": history,
+             "operators": log}
     return best, stats
