@@ -1,7 +1,8 @@
 """E2 (ALNS vs exact ILP gap) and E3 (submodular greedy vs modular B3 on exact harm).
 
 E2: random ward sub-instances (n = 10..30 trees, 2 crews, 2 h), modular objective so the
-ILP is exact; gap of ALNS (1 s) and of the greedy to the ILP (60 s limit).
+ILP is exact; gap of ALNS (1 s) and of the greedy to the ILP (60 s limit), plus the
+ILP's LP-relaxation upper bound and gap-to-bound when it stops at the time limit.
 E3: clustered-risk sub-instances (segments holding >= 5 risky trees) vs random ones, 3 h
 deadline so crews make ~20 stops; every planner is scored on the exact product model;
 paired Wilcoxon signed-rank test Ours-G vs B3 over E3_N_SEEDS seeds. Risk is from
@@ -54,6 +55,7 @@ def e2(rng) -> list[dict]:
             best = max(ilp["objective"], 1e-12)
             rows.append({"exp": "E2", "instance": k, "n": sub.n, "ilp": ilp["objective"],
                          "ilp_optimal": ilp["optimal"], "ilp_s": ilp["seconds"],
+                         "lp_bound": ilp["lp_bound"], "gap_to_bound": ilp["gap_to_bound"],
                          "alns": a.value, "alns_s": a_s, "greedy": gm, "greedy_s": g_s,
                          "gap": (ilp["objective"] - a.value) / best,
                          "greedy_gap": (ilp["objective"] - gm) / best})

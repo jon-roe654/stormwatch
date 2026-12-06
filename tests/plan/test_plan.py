@@ -201,3 +201,19 @@ def test_recursive_greedy_feasible_and_bounded():
     best = max((obj_of(inst).evaluate(p) for r in range(1, 6) for p in permutations(range(5), r)
                 if Solution.route_time(_S(inst), list(p)) <= inst.deadline), default=0.0)
     assert v <= best + 1e-9 and v >= 0.3 * best
+
+
+@settings(max_examples=12, deadline=None)
+@given(seed=st.integers(0, 10_000), crews=st.integers(1, 2), n=st.integers(3, 6))
+def test_tight_ilp_equals_brute_force_and_lp_bounds_it(seed, crews, n):
+    """Tightened ILP (MTZ bounds, arc big-M, symmetry breaking, warm start) is still exact,
+    and its LP relaxation is a valid upper bound."""
+    inst = make_instance(n=n, crews=crews, seed=seed, deadline=1500.0)
+    o = obj_of(inst, "modular")
+    profit = [o.evaluate([i]) for i in range(inst.n)]
+    res = solve_ilp(inst, time_limit_s=30)
+    assert res["optimal"]
+    assert res["objective"] == pytest.approx(brute_force_top(inst, profit), rel=1e-6, abs=1e-9)
+    assert res["lp_bound"] >= res["objective"] - 1e-6
+    assert res["gap_to_bound"] == 0.0
+    assert Solution(inst, o, res["routes"]).feasible()
