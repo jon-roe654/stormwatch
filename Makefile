@@ -42,6 +42,7 @@ bench:
 	$(PY) bench/e2_e3_planning.py
 	$(PY) bench/e1_e4_e5_replay.py
 	$(PY) bench/e10_scalability.py
+	$(PY) bench/city_plan.py
 
 api:
 	$(PY) -m uvicorn stormwatch.api.main:app --port 8000

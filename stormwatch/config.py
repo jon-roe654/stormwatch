@@ -81,6 +81,8 @@ OVERPASS_URL: str | None = None
 # scripts/build_wards.py: whole-ward retries after a failure, waiting for Overpass to reset.
 WARD_BUILD_RETRIES = 2
 WARD_BUILD_COOLDOWN_S = 600.0
+# bench/city_plan.py: wards planned at once (low priority; small to keep the laptop usable).
+CITY_PLAN_WORKERS = 2
 
 # ---------------------------------------------------------------- weather
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
