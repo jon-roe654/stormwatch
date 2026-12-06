@@ -96,8 +96,17 @@ def complaint(c: ComplaintIn) -> dict:
             "dispatch_lonlat": None if res.location is None else
             [float(v[0]) for v in to_lonlat(np.array([res.location[0]]),
                                             np.array([res.location[1]]))],
+            "posterior_points": _posterior_points(res.posterior),
             "streets": res.streets, "hazards": res.hazards, "cluster_id": int(d.labels[-1]),
             "cluster_size": int((d.labels == d.labels[-1]).sum())}
+
+
+def _posterior_points(post: dict[int, float]) -> list[list[float]]:
+    """[lat, lon, P] of the most probable trees (the dashboard's heat ring)."""
+    top = sorted(post.items(), key=lambda kv: -kv[1])[: config.POSTERIOR_RING_MAX]
+    t = STATE.tables["trees"].set_index("tree_id")
+    return [[float(t.at[i, "lat"]), float(t.at[i, "lon"]), round(float(p), 4)]
+            for i, p in top if i in t.index]
 
 
 @app.post("/plan")
@@ -128,6 +137,19 @@ def plan(req: PlanIn) -> dict:
         sol = ours_greedy(inst)
     pid = STATE.store_plan(inst, sol, req.solver, time.perf_counter() - t0, gap)
     return STATE.plan_json(pid)
+
+
+@app.get("/plans/latest")
+def latest_plan() -> dict:
+    if not STATE.plans:
+        raise HTTPException(404, "no plan yet")
+    return STATE.plan_json(max(STATE.plans))
+
+
+@app.get("/crew")
+def crew_view() -> FileResponse:
+    """Phone view for one crew: next stops, Done / Fell buttons posting to /events."""
+    return FileResponse(WEB / "crew.html")
 
 
 @app.get("/plan/{pid}")
@@ -257,7 +279,8 @@ def abstention() -> list[dict]:
                  r.abstain_reason.split(",")[0], r.abstain_reason), "street":
              views.stop_details(STATE.tables["trees"].index[STATE.tables["trees"]["tree_id"]
                                 == r.tree_id][0], r.p)["street"],
-             "lon": r.lon, "lat": r.lat, "species": str(r.species_clean)} for r in q.itertuples()]
+             "code": r.abstain_reason, "lon": r.lon, "lat": r.lat,
+             "species": str(r.species_clean)} for r in q.itertuples()]
 
 
 @app.get("/")

@@ -154,6 +154,7 @@ RESOLVER_TOP_K = 3
 # Wards with more near-road trees than this plan over the top ones by baseline
 # risk x impact (the travel matrix is O(n^2); graph/matrix.py caps it at 2000).
 PLAN_MAX_CANDIDATES = 1500
+POSTERIOR_RING_MAX = 40  # dashboard: trees drawn in a complaint's posterior heat ring
 DETOUR_NOTE_S = 120.0  # dashboard: mention the detour in a stop's reason above 2 min
 PRIORITY_BOOST = 2.0  # a prioritised (complained-about) tree outweighs every other tree
 DASH_HIGH_RISK_P = 0.015  # dashboard map/KPI: "high risk" = storm fall probability >= 1.5%

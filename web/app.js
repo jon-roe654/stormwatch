@@ -167,12 +167,8 @@ $('send').onclick = async () => {
     ${r.candidates.length ? '<div style="margin-top:6px">Likely trees:</div>' + r.candidates.map(([id, sc]) =>
       `<div class="cand"><a onclick="showTree(${id})">tree #${id}</a><span>P = ${(100 * sc).toFixed(1)}% · <a onclick="prioritise(${id})">add to plan</a></span></div>`).join('') : ''}
   </div>`;
-  if (r.dispatch_lonlat) {
-    const [lo, la] = r.dispatch_lonlat;
-    L.circle([la, lo], { radius: 30, color: '#2563eb', weight: 2, fillOpacity: 0.08 }).addTo(focusLayer)
-      .bindTooltip('dispatch point (send the crew here)');
-  }
-  if (r.candidates.length) showTree(r.candidates[0][0]);
+  if (r.candidates.length) await showTree(r.candidates[0][0]);  // flies there (clears focus layer)
+  drawPosterior(r);
   $('inbox').innerHTML = inbox.slice(0, 8).map(x => `<div class="item">${x.r.needs_review ? '⚠' : '✓'} ${x.text.slice(0, 80)}</div>`).join('');
 };
 const reasonText = r => r.startsWith('no location') ? 'No street, landmark or GPS in the message: pin it on the map.'
@@ -184,10 +180,23 @@ window.showTree = async id => {
 };
 
 // ---------- review + results ----------
+// Posterior heat ring: every candidate tree coloured by its probability, then the dispatch circle.
+function drawPosterior(r) {
+  const pts = r.posterior_points || [];
+  const pmax = Math.max(...pts.map(x => x[2]), 1e-9);
+  pts.forEach(([la, lo, p]) => L.circleMarker([la, lo], { radius: 5 + 7 * p / pmax, stroke: false,
+    fillColor: `hsl(${50 - 50 * p / pmax},95%,55%)`, fillOpacity: 0.25 + 0.6 * p / pmax })
+    .bindTooltip(`P(this tree) = ${(100 * p).toFixed(1)}%`).addTo(focusLayer));
+  if (r.dispatch_lonlat) {
+    const [lo, la] = r.dispatch_lonlat;
+    L.circle([la, lo], { radius: 30, color: '#22d3ee', weight: 2, dashArray: '4 4', fillOpacity: 0.05 })
+      .bindTooltip(`dispatch point: ${(100 * (r.confidence || 0)).toFixed(0)}% of belief inside 30 m`).addTo(focusLayer);
+  }
+}
 async function loadReview() {
   const q = await api('/abstention');
   $('revList').innerHTML = q.map(t => `<div class="item" onclick="focusOn(${t.lat}, ${t.lon})">
-    <b>${t.street}</b> <span class="risk ${tier(t.p)[1]}">${(100 * t.p).toFixed(1)}%</span>
+    <b>${t.street}</b> <span class="risk ${tier(t.p)[1]}">${(100 * t.p).toFixed(1)}%</span> <span class="code">${t.code}</span>
     <div>${t.species}</div><div class="hint">${t.reason}</div></div>`).join('') || '<div class="empty">Nothing to review.</div>';
 }
 $('replay').onclick = async () => {

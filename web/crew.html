@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StormWatch crew</title>
+<style>
+  :root { --bg:#0b1020; --p:#121a2e; --line:#26314f; --fg:#e6ebf5; --mut:#8a97b4; --acc:#22d3ee; --ok:#22c55e; --bad:#ef4444; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  header { position:sticky; top:0; background:var(--p); border-bottom:1px solid var(--line); padding:12px 16px; display:flex; gap:10px; align-items:center; }
+  header b { flex:1; } select { font:inherit; background:#1a2440; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px; }
+  main { padding:12px 16px 40px; max-width:560px; margin:auto; }
+  .stop { background:var(--p); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+  .stop.next { border-color:var(--acc); box-shadow:0 0 0 1px var(--acc); }
+  .n { color:var(--acc); font-weight:700; } .why, .mut { color:var(--mut); font-size:14px; }
+  .acts { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-top:10px; }
+  button, .nav { font:600 15px system-ui; border:0; border-radius:10px; padding:12px 6px; text-align:center; text-decoration:none; cursor:pointer; }
+  .done { background:var(--ok); color:#04210f; } .fell { background:var(--bad); color:#fff; } .nav { background:#1a2440; color:var(--acc); }
+  .empty { color:var(--mut); text-align:center; padding:40px 0; }
+  #msg { position:fixed; left:16px; right:16px; bottom:16px; background:#1a2440; border:1px solid var(--acc); border-radius:10px; padding:10px; display:none; text-align:center; }
+</style>
+</head>
+<body>
+<header><b>⛈ Crew view</b><select id="crew"></select></header>
+<main id="list"><div class="empty">Loading the current plan…</div></main>
+<div id="msg"></div>
+<script>
+const $ = id => document.getElementById(id);
+let plan = null;
+const clock = m => new Date(Date.now() + m * 60000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const say = t => { const m = $('msg'); m.textContent = t; m.style.display = 'block'; setTimeout(() => m.style.display = 'none', 3000); };
+
+async function load() {
+  const r = await fetch('/plans/latest');
+  if (!r.ok) { $('list').innerHTML = '<div class="empty">No plan yet. The control room has to generate one first.</div>'; return; }
+  plan = await r.json();
+  const keep = $('crew').value || new URLSearchParams(location.search).get('crew') || '1';
+  $('crew').innerHTML = plan.routes.map(x => `<option value="${x.crew}">Crew ${x.crew} · ${x.stops.length} trees</option>`).join('');
+  $('crew').value = keep;
+  render();
+}
+function render() {
+  const r = plan.routes.find(x => String(x.crew) === $('crew').value) || plan.routes[0];
+  $('list').innerHTML = r.stops.length ? r.stops.map((s, j) => `
+    <div class="stop ${j === 0 ? 'next' : ''}">
+      <div><span class="n">${j === 0 ? 'NEXT · ' : ''}#${j + 1}</span> · arrive ${clock(s.eta_min)}</div>
+      <div><b>${s.street}</b></div><div>${s.species}</div><div class="why">${s.why}</div>
+      <div class="acts">
+        <a class="nav" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}" target="_blank" rel="noopener">Navigate</a>
+        <button class="done" onclick="report('crew_report', ${s.tree_id}, 'Marked inspected')">✓ Done</button>
+        <button class="fell" onclick="report('fall', ${s.tree_id}, 'Fallen tree reported')">⚠ Fell</button>
+      </div></div>`).join('') : '<div class="empty">No more stops for this crew.</div>';
+}
+async function report(type, id, text) {
+  const r = await fetch('/events', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type, payload: { tree_id: id } }) });
+  if (!r.ok) { say('Could not send: ' + (await r.text()).slice(0, 80)); return; }
+  plan = await r.json(); render(); say(text + ' · route updated');
+}
+$('crew').onchange = render;
+load(); setInterval(load, 15000);  // pick up re-plans from the control room
+</script>
+</body>
+</html>

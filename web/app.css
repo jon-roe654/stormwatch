@@ -71,3 +71,5 @@ a { color:var(--acc); cursor:pointer; text-decoration:none; }
 
 .wardpick { display:flex; gap:4px; } .wardpick input { width:210px; }
 .wstat { text-transform:none; letter-spacing:0; color:var(--acc); min-height:14px; max-width:260px; }
+.code { font:600 10px ui-monospace, monospace; padding:1px 5px; border-radius:4px; background:#334155; color:#cbd5e1; margin-left:4px; }
+.crewlink { color:var(--acc); font-size:12px; margin-left:12px; }
