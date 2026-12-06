@@ -82,6 +82,32 @@ def e1(access) -> list[dict]:
     return rows
 
 
+def e1_real(access) -> list[dict]:
+    """Historical mode on REAL reported falls (data/processed/fall_events.parquet, built by
+    stormwatch/io/falls_news.py from a human-supplied CSV). Skipped when absent: real
+    events are never invented. Risk still comes from each SYNTHETIC storm's model."""
+    path = config.DATA_PROCESSED / "fall_events.parquet"
+    if not path.exists():
+        print("E1 historical mode: no fall_events.parquet (no real fall reports) - skipped")
+        return []
+    ev = pd.read_parquet(path)
+    fell = ward_tables()["trees"]["tree_id"].isin(ev["matched_tree_id"].dropna()).to_numpy()
+    if not fell.any():
+        print("E1 historical mode: no real report matched a ward tree - skipped")
+        return []
+    rows = []
+    for storm in range(config.SYNTH_N_STORMS):
+        inst = ward_instance(storm, n_crews=4, deadline=6 * 3600.0)
+        for name, sol in (("B2 risk", baselines.risk_greedy(inst, inst.q)),
+                          ("B3 impact", baselines.impact_greedy(inst)),
+                          ("Ours-G", ours_greedy(inst))):
+            m = evaluate(inst, sol, np.random.default_rng(storm), draws=200, fell=fell,
+                         access=access)
+            rows.append({"exp": "E1-real", "storm": storm, "crews": 4, "lead_h": 6,
+                         "planner": name, **m})
+    return rows
+
+
 def e4(access) -> list[dict]:
     """Impact-weight ablation, scored by Monte Carlo storms on the real road graph: each
     draw samples falls (inspected trees at (1 - rho) q), blocks fallen trees' edges with
@@ -156,7 +182,7 @@ def e5() -> list[dict]:
 
 def main() -> int:
     access = access_tools()
-    df = pd.DataFrame(e1(access) + e4(access) + e5())
+    df = pd.DataFrame(e1(access) + e1_real(access) + e4(access) + e5())
     config.BENCH_RESULTS.mkdir(parents=True, exist_ok=True)
     df.to_csv(config.BENCH_RESULTS / f"{NAME}.csv", index=False)
     e1d = df[df["exp"] == "E1"]

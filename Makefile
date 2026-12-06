@@ -5,7 +5,7 @@ else
 PY ?= .venv/bin/python
 endif
 
-.PHONY: venv data impact complaints storms test bench api web report paper lint fmt
+.PHONY: venv data impact complaints storms falls test bench api web report paper lint fmt
 
 venv:
 	uv venv -p 3.11 .venv
@@ -22,6 +22,9 @@ impact:
 
 complaints:  # SYNTHETIC complaints with ground truth (E6 / E7)
 	$(PY) -m stormwatch.io.synth_complaints
+
+falls:  # REAL reported falls from data/raw/falls_news.csv (skips if absent)
+	$(PY) -m stormwatch.io.falls_news
 
 storms:  # SYNTHETIC storms, falls and arborist ratings (E8 / E9, replay)
 	$(PY) -m stormwatch.io.synth_storms
