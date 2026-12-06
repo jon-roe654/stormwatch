@@ -1,13 +1,15 @@
 """E7: de-duplication quality on SYNTHETIC complaint clusters with known truth (SPEC 8).
 
-Merge thresholds are tuned on one seed (E7_TUNE_SEED) and evaluated on E7_SEEDS other
-seeds at several incident densities: a real storm gives roughly 1 incident per km^2
+The two merge thresholds of the posterior-overlap rule (Bhattacharyya overlap, text
+Jaccard) are tuned per density band on E7_TUNE_SEEDS (written to e7_dedup_thresholds.csv)
+and evaluated on E7_SEEDS disjoint test seeds at each density in E7_DENSITIES: a real storm gives roughly 1 incident per km^2
 (171 fallen trees + 690 branches over 741 km^2 in six days, Deccan Herald), while the
 default synthetic file packs ~660 per km^2 into the 0.76 km^2 dev ward.
 
-Pairwise precision / recall of the merged clusters against synth_incident_id, LSH
-candidate-pair reduction vs all N(N-1)/2 pairs, LSH recall of true duplicate pairs, and an
-ablation without the "same tree or within 30 m" test (text similarity alone).
+Methods: ours (posterior overlap + text, density-tuned), the SPEC rule (text + same
+resolved tree or within 30 m) and text only (LSH, no location). Pairwise precision /
+recall / F1 against synth_incident_id, LSH candidate-pair reduction vs all N(N-1)/2
+pairs, and LSH recall of true duplicate pairs.
 Writes bench/results/e7_dedup.csv, bench/results/e7_dedup_curve.csv and
 report/figures/e7_dedup.png.
 """

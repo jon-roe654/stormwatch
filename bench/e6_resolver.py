@@ -1,6 +1,10 @@
 """E6: resolver accuracy, and Aho-Corasick vs repeated KMP vs gazetteer size (SPEC 8).
 
-Writes bench/results/e6_resolver.csv (top-1 / top-3 accuracy by slice),
+Per slice (all / GPS / text only / ...): top-1 and top-3 tree accuracy, hit30 (the
+dispatch point lands within RESOLVER_RADIUS_M of the true tree), median error, mean
+posterior on the true tree, review rate, hit30 when auto-dispatched, and for text-only
+reports an oracle bound (best single dispatch point given the true street set).
+Writes bench/results/e6_resolver.csv (the slice table above),
 bench/results/e6_resolver_matching.csv (matching time vs gazetteer size) and
 report/figures/e6_resolver.png. Complaints are SYNTHETIC (synth_complaints.parquet); the
 gazetteer is padded beyond its real size with synth_ random street-like patterns.

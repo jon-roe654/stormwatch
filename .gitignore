@@ -11,3 +11,6 @@ data/processed/*
 !data/processed/.gitkeep
 node_modules/
 data/wards/
+report/paper/*.aux
+report/paper/*.log
+report/paper/*.out
