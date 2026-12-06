@@ -1,0 +1,374 @@
+% StormWatch-BLR paper. Build: `make paper` (runs scripts/paper_numbers.py, then pdflatex).
+% Two-column IEEE-style layout with the standard article class; to submit to an IEEE venue,
+% switch to \documentclass[conference]{IEEEtran} -- the body needs no other change.
+\documentclass[10pt,twocolumn,letterpaper]{article}
+\usepackage[margin=0.72in,columnsep=0.25in]{geometry}
+\usepackage{mathptmx}
+\usepackage{amsmath,amsthm,graphicx,booktabs,url,microtype}
+\usepackage[hidelinks]{hyperref}
+\usepackage[font=footnotesize,labelfont=bf]{caption}
+\usepackage{titlesec}
+\titleformat{\section}{\normalfont\scshape\centering}{\Roman{section}.}{0.5em}{}
+\titleformat{\subsection}{\normalfont\itshape}{\Alph{subsection}.}{0.5em}{}
+\setlength{\parskip}{0pt}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+\input{numbers.tex}
+\graphicspath{{../figures/}}
+
+\title{\Large\bfseries StormWatch-BLR: Submodular Team Orienteering with\\
+Min-Cut Impact and Calibrated Abstention for\\
+Pre-Storm Urban Tree Inspection}
+\author{Nuthan L\\
+\small Department of Computer Science and Engineering, RV College of Engineering, Bengaluru, India}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Monsoon storms in Bengaluru uproot hundreds of street trees, blocking ambulance routes and
+power lines, yet arborist crews still inspect trees in complaint order. We cast pre-storm
+inspection as a \emph{submodular team orienteering problem with a storm deadline}: choose
+and route $K$ crews to maximise expected harm prevented, where a tree's harm is the loss of
+hospital access its fall would cause, measured by max-flow/min-cut criticality on the real
+OpenStreetMap road graph. The system, StormWatch-BLR, couples (i) min-cut impact scoring,
+(ii) a Bayesian free-text complaint resolver built on Aho--Corasick, BK-tree edit distance
+and a $k$-d tree, (iii) MinHash-LSH de-duplication with posterior-overlap merging,
+(iv) a calibrated fall model with Mondrian split-conformal screening and Dawid--Skene
+expert-disagreement abstention, and (v) lazy submodular greedy and ALNS planners with
+heap-based warm-start re-planning. Every graph, string, heap and spatial algorithm is
+implemented from scratch and property-tested against reference libraries. On
+\nTrees{} real census trees of one ward with synthetic storms, our planner prevents a median
+\eOneRatio$\times$ the harm of complaint-order inspection at equal crew-hours, ALNS matches a
+proven-optimal ILP (gap \eTwoGapMean) and beats a time-limited ILP on every larger instance, min-cut weighting cuts simulated
+ambulance-access loss by \eFourCut{} against uniform weights, and conformal screening keeps
+\cMondFalls{} of falling trees in the candidate pool where marginal conformal keeps
+\cMargFalls{}. We state plainly which inputs are synthetic and where results are
+negative.
+\end{abstract}
+
+\section{Introduction}
+Bengaluru maintains roughly 6.8~lakh (680{,}000) mapped street trees and a handful of
+arborist crews. During a six-day spell of monsoon rain, newspapers reported 171 fallen trees
+and 690 fallen branches across the city; falls block roads, cut power and cause deaths.
+Inspection today is driven by citizen complaints handled first-come-first-served, with no
+model of which trees are likely to fall or how much damage a fall would do.
+
+The decision a horticulture cell faces six to twelve hours before a forecast storm is an
+algorithmic one: \emph{which} trees to inspect, \emph{in what order}, and \emph{by which
+crew}, before a hard deadline. We make four contributions.
+\begin{enumerate}
+\item \textbf{Impact from graph cuts (I1).} A tree's impact is the criticality of the road
+edge it would block for hospital access, computed with Dinic max-flow, minimum-cut
+membership and exact detour costs, not the number of nearby people.
+\item \textbf{Submodular harm coverage (I2) and team orienteering (I3).} Trees on the same
+segment have diminishing value. We prove our concave surrogate is monotone submodular,
+show the exact product model is \emph{not} (a 3-tree counterexample), and solve the
+resulting deadline-constrained team orienteering problem with a lazy cost-benefit greedy
+($1-1/\sqrt{e}$), ALNS, and an exact ILP for ground truth.
+\item \textbf{Probabilistic complaint resolution and de-duplication (I5, I6).} Street trees
+are spaced about 3\,m apart, so a complaint rarely names one tree. We return a posterior and a
+Bayes-optimal dispatch point, and we de-duplicate by the overlap of two complaints' posteriors.
+\item \textbf{Calibrated abstention (I4).} Mondrian split-conformal screening gives a
+recall guarantee on the rare positive class; Dawid--Skene entropy routes trees on which
+experts disagree to a human.
+\end{enumerate}
+All core algorithms are hand-written (Python with numba kernels) and tested against
+networkx and SciPy with property-based tests.
+
+\section{Related Work}
+\emph{Orienteering.} The orienteering problem is NP-hard~\cite{golden1987}; the team version
+(TOP)~\cite{chao1996} and its time-window variant (TOPTW) are solved by local search and
+iterated heuristics~\cite{vansteenwegen2009}. ALNS~\cite{ropke2006} with Savelsbergh's
+forward time slack~\cite{savelsbergh1992} is a strong practical method. Submodular
+orienteering admits Chekuri and P\'al's quasi-polynomial recursive greedy~\cite{chekuri2005}.
+\emph{Submodular maximisation.} Greedy achieves $1-1/e$ under a cardinality
+constraint~\cite{nemhauser1978}; under a knapsack budget the better of cost-benefit greedy and
+the best singleton achieves $(1-1/e)/2$, improved to $1-1/\sqrt{e}$~\cite{khuller1999}, and
+partial enumeration recovers $1-1/e$~\cite{sviridenko2004}. Lazy evaluation~\cite{minoux1978}
+makes greedy practical. \emph{Shortest paths and flows.} We use Dijkstra~\cite{dijkstra1959},
+ALT landmarks~\cite{goldberg2005}, Dinic~\cite{dinic1970} and push-relabel~\cite{goldberg1988},
+and Ramalingam--Reps decremental updates~\cite{ramalingam1996}. \emph{Strings.}
+Aho--Corasick~\cite{aho1975}, KMP~\cite{knuth1977}, Rabin--Karp~\cite{karp1987}, BK-trees~\cite{burkhard1973},
+MinHash~\cite{broder1997} and LSH~\cite{indyk1998}. \emph{Learning from crowds and
+uncertainty.} Dawid--Skene EM~\cite{dawid1979}, Krippendorff's $\alpha$~\cite{krippendorff2011},
+split and Mondrian conformal prediction~\cite{vovk2005,angelopoulos2021}, isotonic
+calibration~\cite{zadrozny2002} and LightGBM~\cite{ke2017}. Tree-risk work has focused on
+sensing (tilt sensors, imagery); to our knowledge no prior system jointly plans
+crew routes against network impact before a storm.
+
+\section{Problem Formulation}
+Let $G=(V,E)$ be the road graph with travel times, $T$ the candidate trees, and $K$ crews
+leaving a depot at time~0 with storm deadline $\tau$. Tree $i$ has fall-and-block probability
+$q_i = p_i \cdot \mathrm{block}_i$ (Sec.~\ref{sec:risk}), service time $s$, and lies on segment
+$\mathrm{seg}(i)$ with weight $W_j$ from Sec.~\ref{sec:impact}. Inspection reduces $q_i$ by a
+factor $\rho$ (default $0.7$). We seek routes $R_1,\dots,R_K$ maximising
+\begin{equation}
+F(S)=\sum_j W_j\Bigl(1-\exp\bigl(-\lambda\textstyle\sum_{i\in S,\,\mathrm{seg}(i)=j}\rho\,q_i\bigr)\Bigr),
+\quad S=\textstyle\bigcup_k R_k,
+\label{eq:F}
+\end{equation}
+subject to each route finishing its last inspection by $\tau$.
+
+\begin{proposition}
+$F$ is normalised, monotone and submodular.
+\end{proposition}
+\begin{proof}
+For each $j$, $g_j(x)=1-e^{-\lambda x}$ is non-decreasing and concave with $g_j(0)=0$, and
+$x_j(S)=\sum_{i\in S,\mathrm{seg}(i)=j}\rho q_i$ is a non-negative modular function. A concave
+non-decreasing function of a non-negative modular function is monotone submodular: for
+$A\subseteq B$ and $i\notin B$, $x_j(A)\le x_j(B)$ and concavity give
+$g_j(x_j(A)+\rho q_i)-g_j(x_j(A))\ge g_j(x_j(B)+\rho q_i)-g_j(x_j(B))$. Non-negative sums
+preserve both properties.
+\end{proof}
+
+\emph{The exact model is supermodular.} The probability that segment $j$ is blocked is
+$1-\prod_{i}(1-q_i')$ with $q_i'=(1-\rho)q_i$ if inspected. Harm \emph{prevented} on a segment
+with two trees of $q=1$ is $0$ after one inspection ($1-0\cdot 1$ stays $1$) but $1-(1-\rho)^2$
+after both: fixing one tree makes fixing its neighbour worth more, so the greedy guarantee
+fails. Our test suite contains this 3-tree counterexample; we optimise~(\ref{eq:F}) and
+\emph{evaluate} on the exact model throughout.
+
+\begin{theorem}
+Deciding whether a single crew can collect value $\ge v$ by deadline $\tau$ is NP-hard.
+\end{theorem}
+\begin{proof}
+Given a TSP instance with cities $C$ and bound $L$, place one tree per city with $q_i=1$,
+each on its own segment with $W_j=1$, $s=0$, $K=1$ and $\tau=L$ (closing the tour through a
+virtual end at the depot). A route collecting value $|C|\cdot g(\rho)$ exists iff a tour of
+length $\le L$ exists.
+\end{proof}
+
+\section{Methods}
+\subsection{Graph core and impact (I1)}\label{sec:impact}
+The ward's drive network (\nNodes{} nodes, \nEdges{} edges, OSMnx~\cite{boeing2017}) is stored
+in CSR arrays. Dijkstra uses an array binary heap with lazy deletion,
+$O((n+m)\log m)$; a pairing-heap version supports decrease-key. ALT A* uses 16 farthest-point
+landmarks with the directed bound
+$h(v)=\max_L\max(d(L,t)-d(L,v),\,d(v,L)-d(t,L),0)$; removing edges only lengthens true
+distances, so bounds stay admissible after falls. For impact we add a super-source to
+residential nodes (capacity = population share) and a super-sink from the \nHosp{} hospitals
+within 8\,km, set capacity = lanes $\times$ class constant, and run Dinic, $O(V^2E)$; criticality
+$c_e=f_e/\mathrm{cap}_e+[e\in\text{min cut}]$, the cut read from residual reachability. For the
+top 5\% of edges we compute the exact detour cost by Dijkstra with $e$ removed. Tree impact is
+$w_i=c_{e(i)}\cdot\min(1,h_i/\mathrm{width}_e)$ plus a power-line term.
+
+\subsection{Bayesian complaint resolver (I5)}
+Text is normalised (abbreviations, Kannada transliteration variants, ordinals including lettered
+streets such as ``28 B main''), unknown tokens are corrected within edit distance $k\le2$ via a
+BK-tree with banded DP ($O(kn)$), and one Aho--Corasick pass ($O(n+m+z)$) finds every street,
+landmark, ward and hazard phrase. The located region is the GPS fix, or the stretch of the first
+street within 150\,m of the second (``on $A$ near $B$''). Candidates come from a $k$-d tree
+radius query. Over candidates we form the posterior
+\begin{equation}
+P(i\mid\text{text})\propto L_{\mathrm{loc}}(d_i)\,L_{\mathrm{street}}(i)\,L_{\mathrm{species}}(i)\,L_{\mathrm{size}}(i),
+\end{equation}
+with a Gaussian GPS likelihood ($\sigma=15$\,m) or exponential decay off the text region, a
+penalty for trees off the named street (and a further one for trees on the second-named street),
+for species not named, and a girth tilt when the text says ``big''/``dodda''. The \emph{dispatch
+point} is the posterior-weighted medoid, which minimises expected walking distance; confidence is
+the posterior mass within 30\,m of it, and complaints below 0.6 go to a human.
+
+\subsection{De-duplication (I6)}
+Complaints are shingled (5 characters, Rabin--Karp hash mod $2^{61}-1$), summarised by
+128 MinHashes and banded $32\times4$. Candidate pairs are LSH pairs \emph{union} spatial pairs
+(dispatch points within 60\,m). The location similarity is the Bhattacharyya coefficient
+$\mathrm{BC}=\sum_t\sqrt{p_a(t)p_b(t)}$ of the two posteriors; we merge with union-find (path
+compression, union by rank, $O(\alpha(n))$) when $\mathrm{BC}$ and Jaccard both exceed
+thresholds tuned per complaint-density band on held-out seeds.
+
+\subsection{Risk, calibration and abstention (I4)}\label{sec:risk}
+A physics-style prior $\sigma(a+b(\text{gust}-g_{\text{species}})+c\,\text{rain}_{72}+d\log\text{girth})$
+gives a cold start; LightGBM with monotone constraints in gust and rain is then isotonically
+calibrated. Split conformal over $\{\text{low},\text{high}\}$ is run in \emph{Mondrian} form, one
+threshold per class, giving $P(y\in C(x)\mid y=c)\ge1-\alpha$ for each class~\cite{vovk2005};
+calibration pools all other storms. Because a fall is largely chance, a $\{\text{low},\text{high}\}$
+set is the normal case for a risky tree, so we use the sets as a \emph{screen} (keep trees
+whose set contains ``high'', a recall guarantee) and abstain only on empty sets
+(out-of-distribution), on Dawid--Skene posterior entropy above $\tau$, on low resolver
+confidence, or on missing census data.
+
+\subsection{Planning and re-planning (I3, I7, I8)}
+\emph{Lazy greedy}: cost = service + estimated travel; rank by marginal gain/cost with stale
+upper bounds in a max-heap~\cite{minoux1978}; return the better of the greedy set and the best
+singleton, then route by cheapest insertion. \emph{ALNS}: destroy (random, worst-ratio, Shaw,
+route) 10--30\% of stops, repair (greedy, regret-2), 2-opt/Or-opt/relocate, simulated-annealing
+acceptance, adaptive weights (33/9/3); feasibility via forward time slack in $O(1)$ and objective
+deltas via cached segment sums in $O(1)$. \emph{ILP}: three-index flow formulation with big-M time
+propagation (PuLP/CBC) on the modular objective, for ground truth. \emph{Re-planning}: the
+candidate pool is an indexed heap keyed by gain upper bounds; forecast ticks apply
+decrease/increase-key, crews' current stops are frozen, and ALNS is warm-started with a 2\,s
+budget. Pairing and Fibonacci heaps give $O(1)$ / $o(\log n)$ amortised decrease-key; for the
+Fibonacci heap we use the potential $\Phi=\#\text{trees}+2\,\#\text{marked}$. \emph{Cascade}: when
+a tree falls its edge is set to $\infty$ and only the shortest-path subtree that used it is
+recomputed (Ramalingam--Reps).
+
+\section{System}
+A FastAPI service exposes every algorithm as a typed endpoint (trees, complaints, plan, events,
+replay, export as CSV/GPX) and serves a Leaflet dashboard with a risk map, storm mode, complaint
+inbox, abstention queue, replay page and an ``algorithm lab'' that runs Dijkstra vs ALT,
+Aho--Corasick vs repeated KMP and the three heaps live. 141 pytest/hypothesis tests check
+Dijkstra and ALT against networkx, max-flow value against min-cut capacity, the $k$-d tree against
+SciPy, the ILP against brute force, and EM recovery of simulated rater confusion matrices.
+
+\section{Experiments}
+\emph{Data honesty.} Trees (\nTrees{} in Jayanagar East, BBMP census), roads, hospitals and power
+lines are real. Storms, falls, arborist ratings and complaints are \textbf{synthetic}, generated with
+known ground truth, and stored in \texttt{synth\_*} files. All numbers below are produced by
+\texttt{make bench} and inserted into this paper by script.
+
+\subsection{E1: does planning beat practice?}
+Six synthetic storms $\times$ crews $\{2,4,8\}$ $\times$ lead time $\{3,6,12\}$\,h
+(\eOneConfigs{} configurations), 200 Monte Carlo draws with common random numbers. Mean harm
+captured on the exact model: FIFO \hFifo, risk-greedy \hRisk, impact-greedy \hImpact, Ours-G
+\hOursG, Ours-ALNS \hAlns. The median ratio Ours-ALNS/FIFO at equal crew-hours is
+\eOneRatio$\times$ (Fig.~\ref{fig:e1}). Most of the gain comes from the impact term (B3);
+the submodular objective adds a smaller, consistent increment (E3).
+
+\begin{figure*}[t]\centering
+\includegraphics[width=\textwidth]{e1_e4_e5_replay.png}
+\caption{E1: harm captured vs crews and lead time (mean $\pm$ 95\% CI over storms). E4: ambulance
+access lost under three impact weightings (Monte Carlo through the cascade update). E5: heap
+decrease-key throughput and warm-start re-plan latency.}\label{fig:e1}
+\end{figure*}
+
+\subsection{E2: how close is ALNS to optimal?}
+On \eTwoN{} ward sub-instances of 10--\eTwoMaxN{} trees (2 crews, 2\,h), CBC proved optimality on
+\eTwoOpt{} instances (all with $n\le\eTwoOptN$); there ALNS (1\,s) and lazy greedy both have gap
+\eTwoGapMean{}. From 15 trees on, the big-M formulation does not close within the 60\,s limit, and the
+ALNS solution beats the ILP incumbent on \eTwoBeatCount{} instances (median \eTwoBeatMed, up to
+\eTwoBeatMax{} better). ALNS rarely improves on its greedy start in this regime; a tighter ILP
+(e.g. branch-and-price) is needed to certify gaps at larger $n$, which we leave to future work.
+
+\subsection{E3: does the submodular objective matter?}
+With a 3\,h deadline (about 20 stops) over 30 seeds, Ours-G beats modular impact-greedy B3 on the
+exact model by \eThreeGainCl{} on clustered-risk instances (wins \eThreeWinsCl, Wilcoxon
+$p=\eThreePCl$) and \eThreeGainRd{} on random ones ($p=\eThreePRd$). The gain is real but small:
+per-tree $q_i$ is rarely large enough for the surrogate to bend. This is a negative-leaning
+result we report rather than hide; an earlier configuration with a 30-minute deadline (2 stops)
+produced an artificial tie.
+
+\begin{figure}[t]\centering
+\includegraphics[width=\columnwidth]{e2_e3_planning.png}
+\caption{E2: heuristic gap to the exact ILP. E3: harm prevented, exact model.}\label{fig:e23}
+\end{figure}
+
+\subsection{E4: does min-cut impact pick the right trees?}
+Scoring each weighting by simulated storms through the decremental cascade, min-cut weights reduce
+node-minutes of hospital access lost by \eFourCut{} vs $w=1$ and \eFourCutRoad{} vs road-class
+weights.
+
+\subsection{E5: re-planning speed}
+On the full ward (1{,}405 candidates, 6 crews, hourly forecast ticks) warm-started re-planning
+takes p50 \rpPfifty\,s and p95 \rpPninetyfive\,s, inside the 3\,s target. The Fibonacci heap runs
+\fibOverBin$\times$ the decrease-key throughput of the indexed binary heap.
+
+\subsection{E6: complaint resolution}
+On 500 synthetic English/Kanglish complaints with typos, the dispatch point is within 30\,m of the
+true tree for \rGpsHit{} of GPS complaints (median error \rGpsErr\,m) and \rTextHit{} of text-only
+ones. An \emph{oracle} that knows exactly which trees the text is consistent with reaches
+\rTextOracle; we achieve \rTextFrac{} of that ceiling. Exact-tree top-1 is \rTopOne{} overall,
+against an oracle top-1 of \rOracleTop{} for text-only complaints: identifying one tree from text is
+information-theoretically out of reach, which motivated the dispatch-point formulation.
+Auto-accepted complaints (\rReview{} go to review) are within 30\,m \rAutoHit{} of the time.
+Aho--Corasick is \acSpeedup$\times$ faster than repeated KMP at \acPatterns{} patterns.
+
+\begin{figure}[t]\centering
+\includegraphics[width=\columnwidth]{e6_resolver.png}
+\caption{E6: resolver accuracy by slice; Aho--Corasick vs repeated KMP.}\label{fig:e6}
+\end{figure}
+
+\subsection{E7: de-duplication}
+We sweep incident density from \dLoDens{} to \dHiDens{} incidents/km$^2$ (real storms: about 1--10)
+with 10 test seeds and thresholds tuned on separate seeds. At \dLoDens/km$^2$ pairwise F1 is
+\dOursLo{} (ours) vs \dSpecLo{} (text + same-tree rule) vs \dTextLo{} (text only); at
+\dHiDens/km$^2$ it is \dOursHi{} vs \dSpecHi{} vs \dTextHi. Ours is best or tied in
+\dWins{}/\dBands{} bands. LSH examines \lshFrac{} of all pairs and catches \lshRecall{} of true
+duplicate pairs. Text-only de-duplication collapses as density grows, because different
+incidents on one street are written with the same words.
+
+\begin{figure}[t]\centering
+\includegraphics[width=\columnwidth]{e7_dedup.png}
+\caption{E7: LSH S-curve vs theory; de-duplication F1 vs incident density.}\label{fig:e7}
+\end{figure}
+
+\subsection{E8 and E9: abstention and calibration}
+Leave-one-storm-out, marginal conformal reaches \cMargAll{} overall coverage but covers
+\cMargFalls{} of trees that actually fell: it ``wins'' by predicting that nothing falls. Mondrian
+screening keeps \cMondFalls{} of falling trees in the pool (target 90\%; the shortfall is
+storm-to-storm shift) while screening in \cMondScreen{} of trees on average. Krippendorff's
+$\alpha$ is \aHuman{} between simulated raters, \aDS{} between the Dawid--Skene consensus and the
+raters, and \aModel{} between the model and the raters: the census features cannot see defects
+that raters see, which is the case for keeping humans in the loop. \aEnt{} of rated trees exceed
+the entropy threshold. Leave-one-storm-out AUROC is \aucPrior{} (prior), \aucGbm{} (LightGBM) and
+\aucIso{} (isotonic); ECE falls from \ecePrior{} to \eceIso.
+
+\begin{figure}[t]\centering
+\includegraphics[width=\columnwidth]{e8_abstention.png}
+\caption{E8: conformal variants under storm shift; risk--coverage curve.}\label{fig:e8}
+\end{figure}
+
+\subsection{E10: scalability}
+On synthetic road-like grids up to \eTenBigN{} nodes and tree points at Bengaluru's density up to
+census scale, fitted log--log slopes match theory: Dijkstra \slopeDij{} ($O(m\log n)$),
+$k$-d build \slopeKd{} ($O(n\log n)$), lazy greedy \slopeGreedy, Dinic on grids \slopeDinic,
+Aho--Corasick build \slopeAc{} (dictionary overhead). Full SSSP on \eTenBigN{} nodes takes
+\eTenBigMs\,ms; a $k$-d tree over \eTenKdN{} trees builds in \eTenKdS\,s; ALT settles
+\eTenAltRatio$\times$ fewer nodes than Dijkstra at the largest size. City-scale planning is
+therefore feasible ward-by-ward in parallel.
+
+\begin{figure*}[t]\centering
+\includegraphics[width=\textwidth]{e10_scalability.png}
+\caption{E10: runtime vs input size (log--log) with fitted slopes.}\label{fig:e10}
+\end{figure*}
+
+\section{Discussion and Limitations}
+Storms, falls, ratings and complaints are synthetic; every learned and planning result must be
+re-validated on geocoded historical falls (news reports, GBA records) before deployment. Census
+species and locations contain errors, handled by cleaning and a data-quality abstention flag. Fall
+labels are sparse, and storm-to-storm shift erodes the conformal guarantee (measured, not assumed).
+The submodular gain over a modular impact planner is small on this ward; the impact term carries
+most of the benefit. Experiments cover one ward; E10 shows the algorithms scale, but city-wide
+evaluation needs the full OSM graph. The deployment path is the GBA horticulture/forest cell, with
+the crew view and abstention queue as the interface.
+
+\section{Conclusion}
+StormWatch-BLR turns pre-storm tree inspection from a first-come queue into an optimisation
+problem with provable structure: min-cut impact, a submodular objective with a greedy guarantee,
+near-optimal ALNS routing, probabilistic complaint resolution, and calibrated screening. In
+simulation it prevents several times more harm than current practice at equal crew-hours. Code,
+data pipeline, tests and every figure are reproducible with one command.
+
+\footnotesize
+\begin{thebibliography}{99}
+\bibitem{golden1987} B.~L. Golden, L.~Levy, R.~Vohra, ``The orienteering problem,'' \emph{Naval Res. Logist.}, 34(3), 1987.
+\bibitem{chao1996} I.-M. Chao, B.~L. Golden, E.~A. Wasil, ``The team orienteering problem,'' \emph{Eur. J. Oper. Res.}, 88(3), 1996.
+\bibitem{vansteenwegen2009} P.~Vansteenwegen, W.~Souffriau, G.~Vanden Berghe, D.~Van Oudheusden, ``Iterated local search for the team orienteering problem with time windows,'' \emph{Comput. Oper. Res.}, 36(12), 2009.
+\bibitem{ropke2006} S.~Ropke, D.~Pisinger, ``An adaptive large neighborhood search heuristic for the pickup and delivery problem with time windows,'' \emph{Transp. Sci.}, 40(4), 2006.
+\bibitem{savelsbergh1992} M.~W.~P. Savelsbergh, ``The vehicle routing problem with time windows: minimizing route duration,'' \emph{ORSA J. Comput.}, 4(2), 1992.
+\bibitem{chekuri2005} C.~Chekuri, M.~P\'al, ``A recursive greedy algorithm for walks in directed graphs,'' in \emph{Proc. FOCS}, 2005.
+\bibitem{nemhauser1978} G.~L. Nemhauser, L.~A. Wolsey, M.~L. Fisher, ``An analysis of approximations for maximizing submodular set functions,'' \emph{Math. Program.}, 14, 1978.
+\bibitem{khuller1999} S.~Khuller, A.~Moss, J.~Naor, ``The budgeted maximum coverage problem,'' \emph{Inf. Process. Lett.}, 70(1), 1999.
+\bibitem{sviridenko2004} M.~Sviridenko, ``A note on maximizing a submodular set function subject to a knapsack constraint,'' \emph{Oper. Res. Lett.}, 32(1), 2004.
+\bibitem{minoux1978} M.~Minoux, ``Accelerated greedy algorithms for maximizing submodular set functions,'' in \emph{Optimization Techniques}, Springer, 1978.
+\bibitem{dijkstra1959} E.~W. Dijkstra, ``A note on two problems in connexion with graphs,'' \emph{Numer. Math.}, 1, 1959.
+\bibitem{goldberg2005} A.~V. Goldberg, C.~Harrelson, ``Computing the shortest path: A* search meets graph theory,'' in \emph{Proc. SODA}, 2005.
+\bibitem{dinic1970} E.~A. Dinic, ``Algorithm for solution of a problem of maximum flow in networks with power estimation,'' \emph{Soviet Math. Dokl.}, 11, 1970.
+\bibitem{goldberg1988} A.~V. Goldberg, R.~E. Tarjan, ``A new approach to the maximum-flow problem,'' \emph{J. ACM}, 35(4), 1988.
+\bibitem{ramalingam1996} G.~Ramalingam, T.~Reps, ``An incremental algorithm for a generalization of the shortest-path problem,'' \emph{J. Algorithms}, 21(2), 1996.
+\bibitem{aho1975} A.~V. Aho, M.~J. Corasick, ``Efficient string matching: an aid to bibliographic search,'' \emph{Commun. ACM}, 18(6), 1975.
+\bibitem{knuth1977} D.~E. Knuth, J.~H. Morris, V.~R. Pratt, ``Fast pattern matching in strings,'' \emph{SIAM J. Comput.}, 6(2), 1977.
+\bibitem{karp1987} R.~M. Karp, M.~O. Rabin, ``Efficient randomized pattern-matching algorithms,'' \emph{IBM J. Res. Dev.}, 31(2), 1987.
+\bibitem{burkhard1973} W.~A. Burkhard, R.~M. Keller, ``Some approaches to best-match file searching,'' \emph{Commun. ACM}, 16(4), 1973.
+\bibitem{broder1997} A.~Z. Broder, ``On the resemblance and containment of documents,'' in \emph{Proc. Compression and Complexity of Sequences}, 1997.
+\bibitem{indyk1998} P.~Indyk, R.~Motwani, ``Approximate nearest neighbors: towards removing the curse of dimensionality,'' in \emph{Proc. STOC}, 1998.
+\bibitem{dawid1979} A.~P. Dawid, A.~M. Skene, ``Maximum likelihood estimation of observer error-rates using the EM algorithm,'' \emph{J. R. Stat. Soc. C}, 28(1), 1979.
+\bibitem{krippendorff2011} K.~Krippendorff, ``Computing Krippendorff's alpha-reliability,'' Univ. of Pennsylvania, 2011.
+\bibitem{vovk2005} V.~Vovk, A.~Gammerman, G.~Shafer, \emph{Algorithmic Learning in a Random World}. Springer, 2005.
+\bibitem{angelopoulos2021} A.~N. Angelopoulos, S.~Bates, ``A gentle introduction to conformal prediction and distribution-free uncertainty quantification,'' arXiv:2107.07511, 2021.
+\bibitem{zadrozny2002} B.~Zadrozny, C.~Elkan, ``Transforming classifier scores into accurate multiclass probability estimates,'' in \emph{Proc. KDD}, 2002.
+\bibitem{ke2017} G.~Ke \emph{et al.}, ``LightGBM: A highly efficient gradient boosting decision tree,'' in \emph{Proc. NeurIPS}, 2017.
+\bibitem{boeing2017} G.~Boeing, ``OSMnx: New methods for acquiring, constructing, analyzing, and visualizing complex street networks,'' \emph{Comput. Environ. Urban Syst.}, 65, 2017.
+\end{thebibliography}
+\end{document}

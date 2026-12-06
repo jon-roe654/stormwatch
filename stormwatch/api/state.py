@@ -59,11 +59,13 @@ class AppState:
         """Trees with p (storm fall probability), w (impact), expected harm, abstain flag."""
         t = self.tables["trees"].copy()
         p = storm_p(self.storm_id).reindex(t["tree_id"]).fillna(0.0).to_numpy()
-        cal = storm_p((self.storm_id + 1) % config.SYNTH_N_STORMS).reindex(t["tree_id"]).fillna(0)
         falls = pd.read_parquet(config.DATA_PROCESSED / "synth_falls.parquet")
-        y_cal = t["tree_id"].isin(falls.loc[falls["storm_id"] == (self.storm_id + 1) %
-                                            config.SYNTH_N_STORMS, "tree_id"])
-        sets = SplitConformal().fit(cal.to_numpy(), y_cal.to_numpy()).sets(p)
+        cal_p, cal_y = [], []  # calibrate on every OTHER storm (leave-one-storm-out)
+        for s in range(config.SYNTH_N_STORMS):
+            if s != self.storm_id:
+                cal_p.append(storm_p(s).reindex(t["tree_id"]).fillna(0.0).to_numpy())
+                cal_y.append(t["tree_id"].isin(falls.loc[falls["storm_id"] == s, "tree_id"]))
+        sets = SplitConformal().fit(np.concatenate(cal_p), np.concatenate(cal_y)).sets(p)
         ratings = pd.read_parquet(config.DATA_PROCESSED / "synth_ratings.parquet")
         ds = dawid_skene(ratings)
         ent = pd.Series(ds.entropy(), index=ds.tree_ids)
@@ -74,6 +76,7 @@ class AppState:
         t["harm"] = t["p"] * t["w"]
         t["abstain"] = ab["abstain"].to_numpy()
         t["abstain_reason"] = ab["reason"].to_numpy()
+        t["screened_in"] = ab["screened_in"].to_numpy()
         t["ds_class"] = pd.Series(ds.posterior.argmax(1) + 1, index=ds.tree_ids).reindex(
             t["tree_id"]).to_numpy()
         return t

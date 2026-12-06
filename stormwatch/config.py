@@ -141,11 +141,15 @@ FUZZY_MIN_LEN = 4  # tokens shorter than this are never fuzzy-corrected
 FUZZY_SHORT_LEN = 6  # tokens shorter than this allow only 1 edit
 RESOLVER_RADIUS_M = 30.0  # k-d tree radius around the located region for candidate trees
 NEAR_STREET_M = 150.0  # "on A near B": points of A within this of B (about one block)
-RESOLVER_W_STREET = 0.5  # score weight: candidate's road is one of the matched streets
-RESOLVER_W_DIST = 0.35  # score weight: exp(-distance / RESOLVER_RADIUS_M)
-RESOLVER_W_SPECIES = 0.15  # score weight: complaint names the candidate's species
-RESOLVER_MIN_SCORE = 0.5  # top score below this goes to the human queue
-RESOLVER_MIN_MARGIN = 0.05  # ...and so does a top score this close to the runner-up
+# Probabilistic resolver: posterior over candidate trees (likelihood factors below).
+RESOLVER_GPS_SIGMA_M = 15.0  # assumed phone GPS error (1-sigma, typical urban handset)
+RESOLVER_REGION_SCALE_M = 30.0  # text-only: likelihood decays as exp(-d / this) off the region
+RESOLVER_EPS_STREET = 0.05  # likelihood ratio for a tree NOT on a street the text names
+RESOLVER_EPS_SECONDARY = 0.25  # 'on A near B': tree on the second-named street B
+RESOLVER_EPS_SPECIES = 0.1  # likelihood ratio for a tree whose species the text does not name
+RESOLVER_SIZE_BETA = 0.7  # "big"/"dodda" complaints: log-likelihood slope per girth z-score
+RESOLVER_MAX_CAND = 400  # dispatch-point search runs over the most probable candidates
+RESOLVER_MIN_CONF = 0.6  # posterior mass within RESOLVER_RADIUS_M of the dispatch point
 RESOLVER_TOP_K = 3
 # Wards with more near-road trees than this plan over the top ones by baseline
 # risk x impact (the travel matrix is O(n^2); graph/matrix.py caps it at 2000).
@@ -165,6 +169,17 @@ COMPLAINT_DEDUP_RADIUS_M = 30.0  # ...and same matched tree or within this dista
 # When either complaint has no precise location (no GPS, no confident tree), merge only on
 # near-copy text that names exactly the same streets.
 DEDUP_JACCARD_NO_LOCATION = 0.8
+# Posterior-overlap dedup (dedup_posterior). Defaults; dedup_thresholds() picks the band
+# tuned by bench/e7_dedup.py (tuning seeds only) for the observed complaint density.
+DEDUP_BLOCK_M = 60.0  # spatial blocking: dispatch points within this become candidates
+DEDUP_BC = 0.5  # Bhattacharyya overlap of the two tree posteriors needed to merge
+DEDUP_JACCARD_LOC = 0.3  # ...together with at least this text Jaccard
+DEDUP_BC_COPY = 0.1  # a near-copy text (>= DEDUP_JACCARD_NO_LOCATION) needs only this
+E7_TUNE_SEEDS = (997, 998, 999)  # threshold tuning only; test seeds are 1000..
+E7_GRID_BC = (0.3, 0.5, 0.7, 0.8, 0.9, 0.95)
+E7_GRID_J = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7)
+E7_DENSITIES = (5.0, 15.0, 50.0, 150.0, 600.0)  # incidents per km^2; real storms ~1-10
+E7_SEEDS = 10
 # synthetic complaints (io/synth_complaints.py -> data/processed/synth_complaints.parquet)
 SYNTH_SEED = 11
 SYNTH_N_INCIDENTS = 500
@@ -175,6 +190,9 @@ SYNTH_P_ABBREV = 0.5  # per word that has an abbreviation
 SYNTH_P_TYPO = 0.15  # per eligible word
 SYNTH_P_FORWARD = 0.6  # a repeat report is a re-typed copy of the first (forwards)
 SYNTH_P_GPS = 0.3
+SYNTH_P_SPECIES = 0.6  # a report names the tree's species (common name)
+SYNTH_P_SIZE_WORD = 0.7  # a report on a big tree says 'big' / 'dodda'
+SYNTH_BIG_QUANTILE = 0.66  # 'big' = girth above this quantile of the ward's trees
 SYNTH_GPS_SIGMA_M = 15.0
 SYNTH_P_CROSS_STREET = 0.8  # complaint also names a nearby crossing street
 SYNTH_CROSS_MAX_M = NEAR_STREET_M  # same meaning of "near" as the resolver
@@ -241,6 +259,9 @@ E2_SIZES = (15, 20, 25, 30, 35, 40)
 E2_CREWS = 2
 E2_LEAD_S = 2 * 3600.0
 E3_N_SEEDS = 30
+E1_CREWS = (2, 4, 8)
+E4_DRAWS = 40  # Monte Carlo storms per (storm, weight variant) in E4
+E1_LEADS_H = (3, 6, 12)
 
 
 @dataclass(frozen=True)
@@ -263,3 +284,14 @@ CENSUS_TEST_ID_MARKER = "loadtesting"
 # Margin (degrees, ~550 m) added around the dev ward polygon when downloading OSM roads,
 # so trees near the ward edge can still snap to roads just outside it.
 DEV_BBOX_MARGIN_DEG = 0.005
+# E10 scalability (bench/e10_scalability.py, SYNTHETIC inputs)
+E10_GRAPH_SIZES = (1_000, 4_000, 16_000, 64_000, 256_000)  # city drive network ~1e5 nodes
+E10_FLOW_MAX = 64_000  # Dinic only up to this graph size
+E10_DROP_EDGES = 0.05
+E10_QUERIES = 20
+E10_POINT_SIZES = (10_000, 40_000, 160_000, 680_000)  # Bengaluru census ~6.8 lakh trees
+E10_CITY_TREES = 680_000
+E10_TREE_DENSITY_PER_KM2 = 920.0  # ~6.8 lakh trees over ~741 km^2
+E10_CANDIDATES = (1_000, 4_000, 16_000, 64_000)
+E10_PATTERNS = (100, 1_000, 10_000, 50_000)
+E10_TEXT_LEN = 100_000

@@ -54,8 +54,13 @@ def tokens(text: str) -> list[str]:
         i += 1
     out = [ABBREVIATIONS.get(t, t) if not _ORDINAL.match(t) else t for t in out]
     out = [TRANSLITERATIONS.get(t, t) for t in out]
-    for j, t in enumerate(out):  # "4 cross" -> "4th cross"
-        if t.isdigit() and j + 1 < len(out) and out[j + 1] in STREET_WORDS:
+    for j, t in enumerate(out):  # "4 cross" -> "4th cross", "28 b main" -> "28th b main"
+        if not t.isdigit() or j + 1 >= len(out):
+            continue
+        nxt = out[j + 1]
+        lettered = len(nxt) == 1 and nxt.isalpha() and j + 2 < len(out) \
+            and out[j + 2] in STREET_WORDS
+        if nxt in STREET_WORDS or lettered:
             out[j] = ordinal(int(t))
     return out
 

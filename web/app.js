@@ -162,10 +162,16 @@ $('send').onclick = async () => {
     <b>${ok ? '✓ Matched to a tree' : '⚠ Needs a person to check'}</b>
     <div class="hint">${ok ? `${tree.species} · fall chance ${(100 * tree.p).toFixed(1)}%` : reasonText(r.reason)}</div>
     <div>${r.streets.length ? 'Streets found: ' + r.streets.join(', ') : 'No street recognised'}${r.hazards.length ? ' · problem: ' + r.hazards.join(', ') : ''}</div>
-    ${r.cluster_size > 1 ? `<div>📣 ${r.cluster_size} reports about this same tree</div>` : ''}
+    <div>Location confidence: <b>${(100 * (r.confidence || 0)).toFixed(0)}%</b> of belief within 30 m of the dispatch point</div>
+    ${r.cluster_size > 1 ? `<div>📣 ${r.cluster_size} reports about this same incident</div>` : ''}
     ${r.candidates.length ? '<div style="margin-top:6px">Likely trees:</div>' + r.candidates.map(([id, sc]) =>
-      `<div class="cand"><a onclick="showTree(${id})">tree #${id}</a><span>match ${(100 * sc).toFixed(0)}% · <a onclick="prioritise(${id})">add to plan</a></span></div>`).join('') : ''}
+      `<div class="cand"><a onclick="showTree(${id})">tree #${id}</a><span>P = ${(100 * sc).toFixed(1)}% · <a onclick="prioritise(${id})">add to plan</a></span></div>`).join('') : ''}
   </div>`;
+  if (r.dispatch_lonlat) {
+    const [lo, la] = r.dispatch_lonlat;
+    L.circle([la, lo], { radius: 30, color: '#2563eb', weight: 2, fillOpacity: 0.08 }).addTo(focusLayer)
+      .bindTooltip('dispatch point (send the crew here)');
+  }
   if (r.candidates.length) showTree(r.candidates[0][0]);
   $('inbox').innerHTML = inbox.slice(0, 8).map(x => `<div class="item">${x.r.needs_review ? '⚠' : '✓'} ${x.text.slice(0, 80)}</div>`).join('');
 };

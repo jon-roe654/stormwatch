@@ -8,7 +8,8 @@ Idea: pick a real census tree on a named road; an "incident" is that tree in tro
 Each incident gets 1..SYNTH_MAX_REPORTS reports (geometric), each rendered independently
 from English or Kanglish (Kannada-English code-mix) templates using the tree's real street
 name, often a real crossing street within SYNTH_CROSS_MAX_M, the species' common name
-(sometimes), a hazard phrase, then corrupted with abbreviations, dropped ordinal suffixes
+(with probability SYNTH_P_SPECIES), a size word ("big"/"dodda") only for trees above the
+SYNTH_BIG_QUANTILE girth quantile (people call big trees big), a hazard phrase, then corrupted with abbreviations, dropped ordinal suffixes
 and keyboard typos. A repeat report is, with probability SYNTH_P_FORWARD, a re-typed
 copy of the incident's first report (a forward / copy-paste, corrupted afresh), else an
 independent rewrite; synth_is_forward records which. A fraction of reports carry a GPS fix
@@ -38,15 +39,15 @@ HAZARDS_EN = ("is leaning dangerously", "has a big crack", "branch hanging over 
 HAZARDS_KN = ("tumba leaning aagide", "crack bandide", "branch hanging aagide",
               "roots exposed aagive", "bilo haage ide", "about to fall aagta ide")
 TEMPLATES_EN = (
-    "{species} tree {hazard} on {street}{cross}. please send someone",
-    "Urgent: {species} tree on {street}{cross} {hazard}",
-    "There is a {species} tree near {street}{cross} that {hazard}, kindly check",
-    "{street}{cross} - tree {hazard}. dangerous for vehicles",
+    "{size}{species} tree {hazard} on {street}{cross}. please send someone",
+    "Urgent: {size}{species} tree on {street}{cross} {hazard}",
+    "There is a {size}{species} tree near {street}{cross} that {hazard}, kindly check",
+    "{street}{cross} - {size}tree {hazard}. dangerous for vehicles",
 )
 TEMPLATES_KN = (
-    "sir {street}{cross} hatra {species} mara {hazard}, swalpa bega banni",
-    "{street}{cross} alli dodda {species} mara {hazard}",
-    "namma {street}{cross} nalli mara {hazard} sir, accident aagbahudu",
+    "sir {street}{cross} hatra {size}{species} mara {hazard}, swalpa bega banni",
+    "{street}{cross} alli {size}{species} mara {hazard}",
+    "namma {street}{cross} nalli {size}mara {hazard} sir, accident aagbahudu",
 )
 ABBREV = {"cross": ("crs", "cr", "x"), "road": ("rd",), "main": ("mn", "main"),
           "near": ("nr",), "opposite": ("opp",)}
@@ -112,6 +113,9 @@ def generate(trees: pd.DataFrame, edges: pd.DataFrame, n_incidents: int,
     crosses = crossing_streets(pool, edges)
     common = common_names()
     tx, ty = to_utm(pool["lon"].to_numpy(), pool["lat"].to_numpy())
+    girth = pd.to_numeric(pool.get("girth_cm", pd.Series(np.nan, index=pool.index)),
+                          errors="coerce")
+    big = (girth > girth.quantile(config.SYNTH_BIG_QUANTILE)).to_numpy()
     picks = rng.choice(len(pool), size=min(n_incidents, len(pool)), replace=False)
     rows = []
     for inc, k in enumerate(picks):
@@ -127,12 +131,16 @@ def generate(trees: pd.DataFrame, edges: pd.DataFrame, n_incidents: int,
                 cross = f" near {rng.choice(crosses[k])}" if not kanglish else \
                     f" {rng.choice(crosses[k])}"
             hazard = rng.choice(HAZARDS_KN if kanglish else HAZARDS_EN)
-            text = tmpl.format(species=sp if sp and rng.random() < 0.6 else "big",
-                               hazard=hazard, street=pool_street[k], cross=cross)
+            named = bool(sp) and rng.random() < config.SYNTH_P_SPECIES
+            size = ""
+            if big[k] and rng.random() < config.SYNTH_P_SIZE_WORD:
+                size = "dodda " if kanglish else "big "
+            text = tmpl.format(size=size, species=sp if named else "", hazard=hazard,
+                               street=pool_street[k], cross=cross)
             if forward:
-                text, cross, kanglish = base  # same wording, fresh corruption below
+                text, cross, kanglish, named, size = base  # same wording, fresh corruption
             elif rep == 0:
-                base = (text, cross, kanglish)
+                base = (text, cross, kanglish, named, size)
             text, n_typos = corrupt(" ".join(text.split()), rng)
             lon = lat = np.nan
             if rng.random() < config.SYNTH_P_GPS:
@@ -145,6 +153,8 @@ def generate(trees: pd.DataFrame, edges: pd.DataFrame, n_incidents: int,
                          "synth_incident_id": inc, "synth_lang": "kanglish" if kanglish
                          else "english", "synth_n_typos": n_typos,
                          "synth_has_cross": bool(cross), "synth_is_forward": forward,
+                         "synth_named_species": named, "synth_size_word": bool(size),
+                         "synth_cross_street": cross.replace(" near ", "").strip(),
                          "synth_report_no": rep})
     df = pd.DataFrame(rows)
     return df.sample(frac=1.0, random_state=seed).reset_index(drop=True)  # arrival order

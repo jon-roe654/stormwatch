@@ -22,12 +22,13 @@ from stormwatch.api import views
 from stormwatch.api.lab import router as lab_router
 from stormwatch.api.state import STATE
 from stormwatch.api.wards import router as wards_router
+from stormwatch.io.projection import to_lonlat
 from stormwatch.plan import baselines
 from stormwatch.plan.alns import alns
 from stormwatch.plan.greedy import ours_greedy
 from stormwatch.plan.orienteering_ilp import solve_ilp
 from stormwatch.sim.replay import evaluate
-from stormwatch.strings.dedup import dedup
+from stormwatch.strings.dedup import dedup_posterior
 
 WEB = Path(__file__).resolve().parents[2] / "web"
 app = FastAPI(title="StormWatch-BLR", version="1.0",
@@ -84,14 +85,17 @@ def tree(tree_id: int) -> dict:
 def complaint(c: ComplaintIn) -> dict:
     gps = (c.lon, c.lat) if c.lat is not None and c.lon is not None else None
     res = STATE.resolver.resolve(c.text, gps)
-    STATE.complaints.append({"text": c.text, "tree": res.tree_id if not res.needs_review else -1,
-                             "xy": res.location if not res.needs_review else (np.nan, np.nan),
-                             "streets": frozenset(res.streets)})
+    STATE.complaints.append({"text": c.text, "post": res.posterior,
+                             "xy": res.location or (np.nan, np.nan)})
     cl = STATE.complaints
-    d = dedup([x["text"] for x in cl], np.array([x["tree"] for x in cl]),
-              np.array([x["xy"] for x in cl], dtype=float), streets=[x["streets"] for x in cl])
+    d = dedup_posterior([x["text"] for x in cl], [x["post"] for x in cl],
+                        np.array([x["xy"] for x in cl], dtype=float))
     return {"matched_tree": res.tree_id, "score": round(res.score, 3), "candidates":
             res.candidates, "needs_review": res.needs_review, "reason": res.reason,
+            "confidence": round(res.confidence, 3),
+            "dispatch_lonlat": None if res.location is None else
+            [float(v[0]) for v in to_lonlat(np.array([res.location[0]]),
+                                            np.array([res.location[1]]))],
             "streets": res.streets, "hazards": res.hazards, "cluster_id": int(d.labels[-1]),
             "cluster_size": int((d.labels == d.labels[-1]).sum())}
 
@@ -189,7 +193,8 @@ def summary() -> dict:
     nodes = STATE.tables["nodes"]
     hosp = nodes[nodes["is_hospital"].astype(bool)]
     return {**s, "ward": config.DEV_WARD, "trees": len(t),
-            "trees_total": int(STATE.tables["meta"]["near_road_total"].iloc[0]), "high_risk_p": config.DASH_HIGH_RISK_P, "high_risk": int((t["p"] >= config.DASH_HIGH_RISK_P).sum()),
+            "trees_total": int(STATE.tables["meta"]["near_road_total"].iloc[0]),
+            "high_risk_p": config.DASH_HIGH_RISK_P, "high_risk": int((t["p"] >= config.DASH_HIGH_RISK_P).sum()),
             "expected_falls": round(float(t["p"].sum()), 1),
             "abstained": int(t["abstain"].sum()),
             "hospitals": [[float(r.lat), float(r.lon)] for r in hosp.itertuples()],

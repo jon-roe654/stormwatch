@@ -1,8 +1,10 @@
-"""Complaint -> tree resolver (SPEC 5.3, I5).
+"""Complaint -> tree resolver (SPEC 5.3, I5): a Bayesian posterior over census trees.
 
 Problem: given free text ("leaning honge tree on 4th crs near 27th main, Jayanagar"),
-possibly with a GPS fix, name the census tree the complaint is about, or send it to a
-human when unsure.
+possibly with a GPS fix, say where the crew should go and which tree is meant, or send the
+complaint to a human when unsure. Street trees are dense (median spacing ~3 m, ~200 per
+named street in the dev ward), so the text alone rarely singles out one tree; the
+resolver therefore returns a full posterior and a dispatch point, not just an argmax.
 
 Idea:
   1. Normalise (abbreviations, transliteration variants, ordinals).
@@ -10,17 +12,25 @@ Idea:
      vocabulary word within edit distance 1-2 (banded DP over a BK-tree).
   3. One Aho-Corasick pass finds every gazetteer term (streets, landmarks, wards, hazard
      phrases); matches must sit on token boundaries and maximal ones win.
-  4. Geolocate: GPS if given; else, for two matched streets A and B, the points of each
-     within NEAR_STREET_M of the other ("on A near B" = within about a block of the
-     junction), else all points of the matched street(s); plus any landmark points.
-  5. Candidate trees: k-d tree radius query (RESOLVER_RADIUS_M) around the region points.
-     score = W_STREET [tree's road is a matched street] + W_DIST exp(-d / R)
-             + W_SPECIES [complaint names the tree's species]  (all in [0, 1]).
-     The human queue gets: no candidate, a top score below RESOLVER_MIN_SCORE, or a top
-     score within RESOLVER_MIN_MARGIN of the runner-up (several trees fit equally well).
+  4. Region: GPS if given; else, for two matched streets A and B, the points of each within
+     NEAR_STREET_M of the other ("on A near B"), else all points of the matched street(s);
+     plus landmark points. Candidates = k-d tree radius query around the region.
+  5. Posterior (independent likelihood factors, uniform prior over candidates):
+        P(i | text) oc  L_loc(d_i) * L_street(i) * L_species(i) * L_size(i)
+     L_loc   = exp(-d^2 / 2 sigma_gps^2) with GPS, else exp(-d / s) off the text region;
+     L_street = 1 if the tree's road is a named street, else eps_street; with two
+                streets ("on A near B") a tree on B, not A, gets a further eps_secondary;
+     L_species = 1 if the text names the tree's species, else eps_species (only applied
+                 when the text names some species);
+     L_size  = exp(beta * z(girth)) when the text says "big"/"dodda"/"huge".
+  6. Dispatch point = posterior-weighted medoid, the candidate minimising the expected
+     walking distance to the true tree (Bayes-optimal under L1 loss over candidates).
+     Confidence = posterior mass within RESOLVER_RADIUS_M of the dispatch point; below
+     RESOLVER_MIN_CONF the complaint goes to the human queue.
 
 Time: O(n + z) matching for text length n and z matches, plus O(u * BK) for u unknown
-tokens, plus O(r log T + c r) for r region points, T trees and c candidates.
+tokens, plus O(r log T + c r) for r region points, T trees and c candidates, plus
+O(c'^2) for the medoid over the c' <= RESOLVER_MAX_CAND most probable candidates.
 Space: O(gazetteer + T).
 """
 
@@ -39,6 +49,8 @@ from stormwatch.strings.bk_tree import BKTree
 from stormwatch.strings.gazetteer import Term, common_names, species_words
 from stormwatch.strings.normalise import normalise, tokens
 
+BIG_WORDS = frozenset({"big", "huge", "dodda", "large", "giant", "old"})
+
 
 @dataclass
 class Resolution:
@@ -49,8 +61,10 @@ class Resolution:
     hazards: list[str] = field(default_factory=list)
     needs_review: bool = True
     reason: str = ""
-    location: tuple[float, float] | None = None  # UTM x, y of the best guess
+    location: tuple[float, float] | None = None  # UTM x, y of the dispatch point
     region_xy: tuple[float, float] | None = None  # centroid of the located region / GPS
+    confidence: float = 0.0  # posterior mass within RESOLVER_RADIUS_M of `location`
+    posterior: dict[int, float] = field(default_factory=dict, repr=False)  # tree -> P
 
     @property
     def tree_id(self) -> int | None:
@@ -87,7 +101,13 @@ class Resolver:
         street = edges.set_index("edge_id")["name"].fillna("").astype(str).map(normalise)
         self.tree_street = street.reindex(trees["nearest_edge_id"]).fillna("").to_numpy()
         self.tree_species = species_words(trees["species_clean"], common_names())
-        self.vocab |= {w for s in self.tree_species for w in s}
+        self.species_vocab = frozenset(w for s in self.tree_species for w in s)
+        self.vocab |= self.species_vocab
+        g = pd.to_numeric(trees.get("girth_cm", pd.Series(np.nan, index=trees.index)),
+                          errors="coerce").to_numpy(float)
+        med = np.nanmedian(g) if np.isfinite(g).any() else 0.0
+        sd = np.nanstd(g) if np.isfinite(g).any() and np.nanstd(g) > 0 else 1.0
+        self.girth_z = np.nan_to_num((g - med) / sd, nan=0.0).clip(-3, 3)
 
     def correct(self, toks: list[str]) -> list[str]:
         """Fuzzy-correct tokens unknown to the vocabulary (BK-tree, banded edit distance)."""
@@ -127,7 +147,8 @@ class Resolver:
         res = Resolution(norm, [], sorted({t.key for t in streets}),
                          sorted({t.key for t in marks}),
                          sorted({t.key for t in found if t.kind == "hazard"}))
-        if gps is not None and np.all(np.isfinite(gps)):
+        gps_used = gps is not None and bool(np.all(np.isfinite(gps)))
+        if gps_used:
             gx, gy = to_utm(np.array([gps[0]]), np.array([gps[1]]))
             region = np.array([[gx[0], gy[0]]])
         else:
@@ -143,20 +164,48 @@ class Resolver:
             return res
         c = np.asarray(cand)
         d = np.sqrt(((self.xy[c][:, None, :] - region[None, :, :]) ** 2).sum(-1).min(1))
-        words = set(norm.split())
-        keys = set(res.streets)
-        score = (config.RESOLVER_W_STREET * np.isin(self.tree_street[c], list(keys))
-                 + config.RESOLVER_W_DIST * np.exp(-d / config.RESOLVER_RADIUS_M)
-                 + config.RESOLVER_W_SPECIES * np.array([bool(self.tree_species[i] & words)
-                                                         for i in c]))
-        order = np.argsort(-score, kind="stable")[: config.RESOLVER_TOP_K]
-        res.candidates = [(int(self.tree_ids[c[i]]), float(score[i])) for i in order]
-        res.location = (float(self.xy[c[order[0]], 0]), float(self.xy[c[order[0]], 1]))
-        margin = score[order[0]] - score[order[1]] if len(order) > 1 else np.inf
-        if res.score < config.RESOLVER_MIN_SCORE:
-            res.needs_review, res.reason = True, "low match score"
-        elif margin < config.RESOLVER_MIN_MARGIN:
-            res.needs_review, res.reason = True, "ambiguous: several trees match equally"
+        primary = {streets[0].key} if streets else set()  # hits are in text order
+        post = self.posterior(c, d, set(norm.split()), set(res.streets), gps_used, primary)
+        self._finish(res, c, post)
+        return res
+
+    def posterior(self, c: np.ndarray, d: np.ndarray, words: set[str], streets: set[str],
+                  gps_used: bool, primary: set[str] | None = None) -> np.ndarray:
+        """Normalised posterior over candidate trees c (see module docstring, step 5)."""
+        if gps_used:
+            logl = -(d**2) / (2 * config.RESOLVER_GPS_SIGMA_M**2)
+        else:
+            logl = -d / config.RESOLVER_REGION_SCALE_M
+        if streets:
+            on = np.isin(self.tree_street[c], list(streets))
+            logl = logl + np.where(on, 0.0, np.log(config.RESOLVER_EPS_STREET))
+            if primary and len(streets) > 1:  # "on A near B": the tree is on A
+                first = np.isin(self.tree_street[c], list(primary))
+                logl = logl + np.where(first, 0.0, np.log(config.RESOLVER_EPS_SECONDARY))
+        named = words & self.species_vocab
+        if named:
+            hit = np.array([bool(self.tree_species[i] & named) for i in c])
+            logl = logl + np.where(hit, 0.0, np.log(config.RESOLVER_EPS_SPECIES))
+        if words & BIG_WORDS:
+            logl = logl + config.RESOLVER_SIZE_BETA * self.girth_z[c]
+        w = np.exp(logl - logl.max())
+        return w / w.sum()
+
+    def _finish(self, res: Resolution, c: np.ndarray, post: np.ndarray) -> None:
+        order = np.argsort(-post, kind="stable")
+        res.candidates = [(int(self.tree_ids[c[i]]), float(post[i]))
+                          for i in order[: config.RESOLVER_TOP_K]]
+        res.posterior = {int(self.tree_ids[c[i]]): float(post[i])
+                         for i in order[: config.RESOLVER_MAX_CAND]}
+        top = order[: config.RESOLVER_MAX_CAND]
+        xy, pw = self.xy[c[top]], post[top]
+        dist = np.sqrt(((xy[:, None, :] - xy[None, :, :]) ** 2).sum(-1))
+        j = int(np.argmin(dist @ pw))  # posterior-weighted medoid
+        res.location = (float(xy[j, 0]), float(xy[j, 1]))
+        res.confidence = float(pw[dist[j] <= config.RESOLVER_RADIUS_M].sum())
+        if res.confidence < config.RESOLVER_MIN_CONF:
+            res.needs_review = True
+            res.reason = f"location uncertain: {res.confidence:.0%} of belief within " \
+                         f"{config.RESOLVER_RADIUS_M:.0f} m"
         else:
             res.needs_review, res.reason = False, "ok"
-        return res

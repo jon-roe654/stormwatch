@@ -5,7 +5,7 @@ else
 PY ?= .venv/bin/python
 endif
 
-.PHONY: venv data impact complaints storms test bench api web report lint fmt
+.PHONY: venv data impact complaints storms test bench api web report paper lint fmt
 
 venv:
 	uv venv -p 3.11 .venv
@@ -38,6 +38,7 @@ bench:
 	$(PY) bench/e9_calibration.py
 	$(PY) bench/e2_e3_planning.py
 	$(PY) bench/e1_e4_e5_replay.py
+	$(PY) bench/e10_scalability.py
 
 api:
 	$(PY) -m uvicorn stormwatch.api.main:app --port 8000
@@ -48,6 +49,11 @@ web:
 report: bench
 	$(PY) scripts/plot_ward_trees.py
 	$(PY) scripts/plot_ward_criticality.py
+	$(MAKE) paper
+
+paper:  # numbers come from bench/results/*.csv; needs a LaTeX install (MiKTeX / TeX Live)
+	$(PY) scripts/paper_numbers.py
+	cd report/paper && pdflatex -interaction=nonstopmode stormwatch.tex && pdflatex -interaction=nonstopmode stormwatch.tex
 
 lint:
 	$(PY) -m ruff check stormwatch tests scripts bench

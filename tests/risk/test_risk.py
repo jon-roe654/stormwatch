@@ -158,7 +158,7 @@ def test_split_conformal_coverage():
     for _ in range(40):
         p = rng.uniform(0, 1, 400)
         y = rng.random(400) < p
-        sc = SplitConformal(0.1).fit(p[:200], y[:200])
+        sc = SplitConformal(0.1, mondrian=False).fit(p[:200], y[:200])
         covs.append(sc.coverage(p[200:], y[200:]))
     assert np.mean(covs) >= 0.9 - 0.01
     sets = sc.sets(np.array([0.0, 0.5, 1.0]))
@@ -167,12 +167,27 @@ def test_split_conformal_coverage():
         SplitConformal(1.5)
 
 
+def test_mondrian_conformal_covers_the_rare_class():
+    rng = np.random.default_rng(2)
+    marg, mond = [], []
+    for _ in range(40):
+        p = rng.beta(0.3, 6.0, 2000)  # rare positives, like tree falls
+        y = rng.random(2000) < p
+        a = SplitConformal(0.1, mondrian=False).fit(p[:1000], y[:1000])
+        b = SplitConformal(0.1).fit(p[:1000], y[:1000])
+        marg.append(a.coverage(p[1000:], y[1000:], cls=True))
+        mond.append(b.coverage(p[1000:], y[1000:], cls=True))
+    assert np.mean(mond) >= 0.9 - 0.02  # class-conditional guarantee on positives
+    assert np.mean(marg) < np.mean(mond)  # marginal conformal under-covers positives
+
+
 def test_abstain_reason_priority():
     ids = np.array([1, 2, 3, 4])
-    sets = np.array([[True, True], [True, False], [True, False], [True, False]])
+    sets = np.array([[False, False], [True, False], [True, False], [True, True]])
     out = abstain(ids, sets, ds_entropy=pd.Series({1: 2.0, 2: 2.0}),
                   resolver_review=pd.Series({3: True}), dq_flag=pd.Series({3: True, 4: True}))
     assert out["reason"].tolist() == ["CONFORMAL", "RATERS", "RESOLVER", "DATA"]
+    assert out["screened_in"].tolist() == [False, False, False, True]
     assert out["abstain"].all()
     none = abstain(ids, sets[[1, 1, 1, 1]])
     assert not none["abstain"].any()

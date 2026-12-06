@@ -118,3 +118,26 @@ def test_dedup_needs_text_and_place():
     streets = [frozenset({"4th cross road"})] * 3 + [frozenset({"9th main road"})]
     res3 = dedup(texts, np.full(4, -1), streets=streets)  # no location: near-copies merge
     assert res3.labels[0] == res3.labels[1] == res3.labels[2] != res3.labels[3]
+
+
+def test_bhattacharyya_overlap():
+    from stormwatch.strings.dedup import bhattacharyya
+
+    assert bhattacharyya({1: 0.5, 2: 0.5}, {1: 0.5, 2: 0.5}) == pytest.approx(1.0)
+    assert bhattacharyya({1: 1.0}, {2: 1.0}) == 0.0
+    assert bhattacharyya({1: 1.0}, {1: 0.25, 2: 0.75}) == pytest.approx(0.5)
+
+
+def test_dedup_posterior_merges_same_place_and_related_text():
+    from stormwatch.strings.dedup import dedup_posterior
+
+    texts = ["big honge tree leaning on 4th cross road near 27th main",
+             "honge tree on 4th cross road is leaning, near 27th main",
+             "big honge tree leaning on 4th cross road near 27th main",
+             "gulmohar fell across 9th main, blocking traffic badly"]
+    posts = [{5: 0.8, 6: 0.2}, {5: 0.7, 6: 0.3}, {9: 1.0}, {7: 1.0}]
+    locs = np.array([[0.0, 0.0], [3.0, 0.0], [400.0, 0.0], [5.0, 0.0]])
+    res = dedup_posterior(texts, posts, locs, bc_min=0.5, j_min=0.2)
+    assert res.labels[0] == res.labels[1]  # same place, related text
+    assert res.labels[2] != res.labels[0]  # identical text, other tree, no overlap
+    assert res.labels[3] not in (res.labels[0], res.labels[2])  # nearby, unrelated text

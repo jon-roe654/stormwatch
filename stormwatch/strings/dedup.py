@@ -12,6 +12,15 @@ no GPS), place cannot vouch for the pair, so it is merged only on near-copy text
 Jaccard >= DEDUP_JACCARD_NO_LOCATION) naming exactly the same, non-empty set of streets.
 Cluster signal = log(1 + cluster size).
 
+Posterior mode (dedup_posterior, used by the pipeline): every complaint carries the
+resolver's posterior over trees and a dispatch point. Candidate pairs = LSH text pairs
+UNION spatial pairs (k-d tree, dispatch points within DEDUP_BLOCK_M). The location
+similarity of a pair is the Bhattacharyya coefficient BC = sum_t sqrt(p_i(t) p_j(t)),
+the overlap of the two beliefs about which tree is meant (1 = identical, 0 = disjoint).
+Merge when BC >= DEDUP_BC and Jaccard >= DEDUP_JACCARD_LOC (same place, related text),
+or when Jaccard >= DEDUP_JACCARD_NO_LOCATION and BC >= DEDUP_BC_COPY (a forwarded copy
+whose location is vague). Thresholds are tuned on a separate synthetic seed (bench/e7).
+
 Time: O(N S H) signatures + O(N b) banding + O(C alpha(N)) merges for C candidate pairs.
 Space: O(N H).
 """
@@ -23,6 +32,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from stormwatch import config
+from stormwatch.spatial.kdtree import KDTree
 from stormwatch.spatial.unionfind import UnionFind
 from stormwatch.strings.minhash_lsh import MinHasher, lsh_candidates
 from stormwatch.strings.normalise import normalise
@@ -67,6 +77,51 @@ def dedup(
             ok = (streets is not None and bool(streets[i]) and streets[i] == streets[j]
                   and est >= config.DEDUP_JACCARD_NO_LOCATION)
         if ok:
+            merged += 1
+            uf.union(i, j)
+    labels = uf.labels()
+    sizes = np.bincount(labels)
+    return DedupResult(labels, np.log1p(sizes[labels]), len(pairs), merged)
+
+
+def bhattacharyya(a: dict[int, float], b: dict[int, float]) -> float:
+    """Overlap sum_t sqrt(a_t b_t) of two sparse distributions over tree ids."""
+    if len(a) > len(b):
+        a, b = b, a
+    return float(sum(np.sqrt(v * b[k]) for k, v in a.items() if k in b))
+
+
+def dedup_posterior(
+    texts: list[str],
+    posteriors: list[dict[int, float]],
+    locs: np.ndarray,
+    hasher: MinHasher | None = None,
+    bc_min: float = config.DEDUP_BC,
+    j_min: float = config.DEDUP_JACCARD_LOC,
+) -> DedupResult:
+    """Cluster complaints from resolver posteriors (see module docstring).
+
+    posteriors: per complaint, tree id -> probability (empty = unresolved);
+    locs: (N, 2) UTM dispatch points (NaN = none)."""
+    n = len(texts)
+    locs = np.asarray(locs, dtype=float).reshape(n, 2)
+    hasher = hasher or MinHasher()
+    sigs = hasher.signatures([shingles(normalise(t)) for t in texts])
+    pairs = set(lsh_candidates(sigs))
+    ok = np.flatnonzero(np.isfinite(locs).all(1))
+    if len(ok) > 1:
+        kd = KDTree(locs[ok])
+        for a, i in enumerate(ok):
+            for b in kd.query_radius(locs[i], config.DEDUP_BLOCK_M):
+                if b > a:
+                    pairs.add((int(i), int(ok[b])))
+    uf = UnionFind(n)
+    merged = 0
+    for i, j in pairs:
+        est = float(np.mean(sigs[i] == sigs[j]))
+        bc = bhattacharyya(posteriors[i], posteriors[j])
+        if (bc >= bc_min and est >= j_min) or (
+                est >= config.DEDUP_JACCARD_NO_LOCATION and bc >= config.DEDUP_BC_COPY):
             merged += 1
             uf.union(i, j)
     labels = uf.labels()

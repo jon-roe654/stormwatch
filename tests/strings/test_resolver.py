@@ -110,3 +110,26 @@ def test_corrupt_counts_typos():
     rng = np.random.default_rng(0)
     text, n = corrupt("please send someone immediately", rng)
     assert n == sum(a != b for a, b in zip(text.split(), ["please", "send", "someone", "immediately"]))
+
+
+def test_posterior_is_a_distribution_and_dispatch_is_confident(world):
+    *_, r = world
+    res = r.resolve("Honge tree leaning on 4th Crs Rd nr 27 Main")
+    assert abs(sum(res.posterior.values()) - 1.0) < 1e-9
+    assert res.candidates[0][1] == max(res.posterior.values())
+    assert 0.0 <= res.confidence <= 1.0 and res.confidence >= config.RESOLVER_MIN_CONF
+    assert res.location is not None
+
+
+def test_first_named_street_is_primary(world):
+    *_, r = world
+    on_27th = r.resolve("tree leaning on 27th main road near 4th cross road")
+    on_4th = r.resolve("tree leaning on 4th cross road near 27th main road")
+    assert on_27th.tree_id == 13 and on_4th.tree_id == 10
+
+
+def test_lettered_street_numbers_are_ordinalised():
+    from stormwatch.strings.normalise import normalise
+
+    assert normalise("28 B mn rd") == "28th b main road"
+    assert normalise("4 crs") == "4th cross"

@@ -1,9 +1,11 @@
 """E1 (planners in replay), E4 (impact-weight ablation), E5 (re-planning speed).
 
 E1: B0 FIFO, B1 random, B2 risk-greedy, B3 impact-greedy, Ours-G, Ours-ALNS on every
-SYNTHETIC storm x crews {2, 4} x lead {3, 6} h; harm captured, trees reached, access
-minutes lost (cascade update on the real road graph).
-E4: Ours-G with segment weight w = 1, w = road class capacity, w = min-cut criticality.
+SYNTHETIC storm x crews {2, 4, 8} x lead {3, 6, 12} h (SPEC 8); harm captured (exact
+product model and Monte Carlo with common random numbers), trees reached, access minutes
+lost (cascade update on the real road graph); mean +/- 95% CI over storms.
+E4: Ours-G with segment weight w = 1, w = road class capacity, w = min-cut criticality,
+scored by Monte Carlo storms (E4_DRAWS draws) through the decremental cascade update.
 E5: decrease-key throughput of binary / pairing / Fibonacci heaps, and warm-start
 re-plan latency over hourly forecast ticks on the full ward with 6 crews.
 Writes bench/results/e1_e4_e5_replay.csv and report/figures/e1_e4_e5_replay.png.
@@ -11,6 +13,7 @@ Writes bench/results/e1_e4_e5_replay.csv and report/figures/e1_e4_e5_replay.png.
 
 from __future__ import annotations
 
+import copy
 import time
 
 import matplotlib
@@ -56,8 +59,8 @@ def e1(access) -> list[dict]:
     rows = []
     for storm in range(config.SYNTH_N_STORMS):
         fell = historical_fell(storm)
-        for crews in (2, 4):
-            for lead_h in (3, 6):
+        for crews in config.E1_CREWS:
+            for lead_h in config.E1_LEADS_H:
                 inst = ward_instance(storm, n_crews=crews, deadline=lead_h * 3600.0)
                 rng = np.random.default_rng(storm)
                 complaints = np.argsort(rng.exponential(1 / np.maximum(inst.q, 1e-6)))[:50]
@@ -73,27 +76,49 @@ def e1(access) -> list[dict]:
                     secs = time.perf_counter() - t0
                     m = evaluate(inst, sol, np.random.default_rng(storm), draws=200, fell=fell,
                                  access=access if crews == 4 and lead_h == 6 else None)
+                    m["harm_per_crew_hour"] = m["harm_captured_exact"] / (crews * lead_h)
                     rows.append({"exp": "E1", "storm": storm, "crews": crews, "lead_h": lead_h,
                                  "planner": name, "plan_s": secs, **m})
     return rows
 
 
 def e4(access) -> list[dict]:
+    """Impact-weight ablation, scored by Monte Carlo storms on the real road graph: each
+    draw samples falls (inspected trees at (1 - rho) q), blocks fallen trees' edges with
+    the decremental cascade update, and counts minutes of hospital access lost summed
+    over all road nodes (a population proxy) plus nodes cut off entirely."""
     t = ward_tables()
     segs = np.unique(t["trees"]["nearest_edge_id"].to_numpy())
     cap = pd.Series(edge_capacity(t["edges"]), index=t["edges"]["edge_id"]).reindex(segs)
     variants = {"w = 1": np.ones(len(segs)), "w = road class": (cap / cap.max()).to_numpy(),
                 "w = min-cut": _base(6 * 3600.0).weight}
+    make, edge_of = access
+    proto = make()
+    base_acc = proto.access().copy()
     rows = []
     for storm in range(config.SYNTH_N_STORMS):
-        fell = historical_fell(storm)
+        ref = ward_instance(storm, n_crews=4, deadline=6 * 3600.0)
+        rng = np.random.default_rng(storm)
+        u = rng.random((config.E4_DRAWS, ref.n))  # common random numbers across variants
         for name, w in variants.items():
             inst = ward_instance(storm, n_crews=4, deadline=6 * 3600.0, weight=w)
             sol = ours_greedy(inst)
-            ref = ward_instance(storm, n_crews=4, deadline=6 * 3600.0)  # score on min-cut W
-            ref_sol = type(sol)(ref, sol.obj.__class__(ref.q, ref.seg, ref.weight), sol.routes)
-            m = evaluate(ref, ref_sol, np.random.default_rng(storm), fell=fell, access=access)
-            rows.append({"exp": "E4", "storm": storm, "planner": name, **m})
+            insp = np.zeros(ref.n, dtype=bool)
+            insp[[i for r in sol.routes for i in r]] = True
+            p = np.where(insp, (1 - config.RHO) * ref.q, ref.q)
+            lost, cut = [], []
+            for d in range(config.E4_DRAWS):
+                fallen = np.flatnonzero(u[d] < p)
+                acc = copy.deepcopy(proto)  # cheaper than rebuilding the search tree
+                if len(fallen):
+                    acc.block_edges({edge_of[i] for i in fallen})
+                a = acc.access()
+                ok = np.isfinite(base_acc) & np.isfinite(a)
+                lost.append(float((a[ok] - base_acc[ok]).sum() / 60.0))
+                cut.append(int((np.isfinite(base_acc) & ~np.isfinite(a)).sum()))
+            rows.append({"exp": "E4", "storm": storm, "planner": name,
+                         "access_min_lost": float(np.mean(lost)),
+                         "nodes_cut_off": float(np.mean(cut)), "inspected": int(insp.sum())})
     return rows
 
 
@@ -134,30 +159,61 @@ def main() -> int:
     df = pd.DataFrame(e1(access) + e4(access) + e5())
     config.BENCH_RESULTS.mkdir(parents=True, exist_ok=True)
     df.to_csv(config.BENCH_RESULTS / f"{NAME}.csv", index=False)
-    e1s = df[df["exp"] == "E1"].groupby("planner")[["harm_captured_exact", "trees_reached",
-                                                    "plan_s"]].mean()
+    e1d = df[df["exp"] == "E1"]
+    e1s = e1d.groupby("planner")[["harm_captured_exact", "harm_captured_mc", "trees_reached",
+                                  "plan_s"]].mean()
     print(e1s.round(3).to_string())
-    print(df[df["exp"] == "E4"].groupby("planner")[["access_min_lost", "trees_reached"]].mean()
+    # Headline: harm captured relative to FIFO at equal crews and time, per configuration.
+    piv = e1d.pivot_table(index=["storm", "crews", "lead_h"], columns="planner",
+                          values="harm_captured_exact")
+    ratio = (piv["Ours-ALNS"] / piv["B0 FIFO"].clip(lower=1e-9)).groupby("crews").median()
+    print("median Ours-ALNS / FIFO harm captured, by crews:", ratio.round(1).to_dict())
+    print(df[df["exp"] == "E4"].groupby("planner")[["access_min_lost", "nodes_cut_off"]].mean()
           .round(3).to_string())
     e5d = df[df["exp"] == "E5"]
     print(e5d.dropna(axis=1, how="all").round(4).to_string(index=False))
 
-    fig, axs = plt.subplots(1, 3, figsize=(16, 4.5))
+    fig, axs = plt.subplots(1, 4, figsize=(21, 4.5))
     order = ["B0 FIFO", "B1 random", "B2 risk", "B3 impact", "Ours-G", "Ours-ALNS"]
-    e1s.reindex(order)["harm_captured_exact"].plot.bar(ax=axs[0], rot=30, color="tab:blue")
-    axs[0].set_title("E1: harm captured (exact model, mean over storms/crews/leads)")
+    for name in order:
+        g = e1d[(e1d["planner"] == name) & (e1d["lead_h"] == 6)]
+        st = g.groupby("crews")["harm_captured_exact"].agg(["mean", ci95])
+        axs[0].errorbar(st.index, st["mean"], yerr=st["ci95"], marker="o", capsize=3,
+                        label=name)
+    axs[0].set_xscale("log", base=2)
+    axs[0].set_xticks(config.E1_CREWS, [str(c) for c in config.E1_CREWS])
+    axs[0].set_xlabel("crews (lead time 6 h)")
+    axs[0].set_ylabel("harm captured, exact model (mean +/- 95% CI, storms)")
+    axs[0].set_title("E1: harm captured vs crews")
+    axs[0].legend(fontsize=7)
+    for name in order:
+        g = e1d[(e1d["planner"] == name) & (e1d["crews"] == 4)]
+        st = g.groupby("lead_h")["harm_captured_exact"].agg(["mean", ci95])
+        axs[1].errorbar(st.index, st["mean"], yerr=st["ci95"], marker="o", capsize=3,
+                        label=name)
+    axs[1].set_xlabel("lead time before the storm (h), 4 crews")
+    axs[1].set_title("E1: harm captured vs lead time")
     e4s = df[df["exp"] == "E4"].groupby("planner")["access_min_lost"].mean()
-    e4s.plot.bar(ax=axs[1], rot=0, color="tab:red")
-    axs[1].set_title("E4: ambulance access minutes lost (lower = better)")
+    e4s.reindex(["w = 1", "w = road class", "w = min-cut"]).plot.bar(ax=axs[2], rot=0,
+                                                                     color="tab:red")
+    axs[2].set_ylabel("node-minutes of hospital access lost / storm")
+    axs[2].set_title("E4: impact-weight ablation (lower = better)")
     heaps = e5d[e5d["planner"].str.startswith("heap")]
-    axs[2].bar(heaps["planner"], heaps["decrease_key_per_s"] / 1e3)
-    axs[2].set_ylabel("decrease-keys per ms")
+    axs[3].bar(heaps["planner"], heaps["decrease_key_per_s"] / 1e3)
+    axs[3].set_ylabel("decrease-keys per ms")
     lat = e5d[e5d["planner"] == "replan"]["latency_s"]
-    axs[2].set_title(f"E5: heaps; re-plan p50 {lat.median():.2f} s, p95 {lat.quantile(.95):.2f} s")
+    axs[3].set_title(f"E5: heaps; re-plan p50 {lat.median():.2f} s, p95 {lat.quantile(.95):.2f} s")
     config.FIGURES.mkdir(parents=True, exist_ok=True)
     fig.savefig(config.FIGURES / f"{NAME}.png", dpi=150, bbox_inches="tight")
     print(f"wrote bench/results/{NAME}.csv and report/figures/{NAME}.png")
     return 0
+
+
+def ci95(x: pd.Series) -> float:
+    """Half-width of a t-based 95% confidence interval of the mean."""
+    from scipy.stats import t
+
+    return float(t.ppf(0.975, len(x) - 1) * x.std(ddof=1) / np.sqrt(len(x))) if len(x) > 1 else 0.0
 
 
 if __name__ == "__main__":

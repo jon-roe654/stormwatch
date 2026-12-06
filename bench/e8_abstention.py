@@ -1,9 +1,10 @@
 """E8: abstention - conformal coverage, risk-coverage curve, model vs rater agreement.
 
 On SYNTHETIC storms and ratings (SPEC 8, E8):
-  * split-conformal over {low, high} storm-level risk, calibrated on one storm and tested
-    on another (leave-one-storm-out): empirical coverage vs the 1 - alpha target, and the
-    abstention (both-classes) rate;
+  * split-conformal over {low, high} storm-level risk, tested leave-one-storm-out with three
+    calibrations (next storm marginal / pooled marginal / pooled Mondrian): coverage overall
+    and on the trees that fell (recall of the screen), share of trees screened in, and the
+    abstention (empty-set) rate;
   * risk-coverage: selective Brier score when only the most confident trees are kept;
   * agreement: Krippendorff's alpha rater-vs-rater (the human ceiling) vs model-vs-raters
     (model storm risk binned into 4 classes) vs Dawid-Skene consensus-vs-raters.
@@ -32,19 +33,31 @@ NAME = "e8_abstention"
 
 
 def conformal_rows(sl: pd.DataFrame) -> list[dict]:
+    """Per held-out storm, three calibrations: the old one (the next storm, marginal),
+    pooled other storms (marginal), pooled other storms (Mondrian, ours)."""
     storms = sorted(sl["storm_id"].unique())
     out = []
     for k, s in enumerate(storms):
-        cal = sl[sl["storm_id"] == storms[(k + 1) % len(storms)]]
         test = sl[sl["storm_id"] == s]
-        sc = SplitConformal().fit(cal["p_storm"], cal["fell"])
-        sets = sc.sets(test["p_storm"])
-        out.append({"test_storm": int(s), "alpha": config.ALPHA, "q_hat": sc.q_hat,
-                    "coverage": sc.coverage(test["p_storm"], test["fell"]),
-                    "both_rate": float((sets[:, 0] & sets[:, 1]).mean()),
-                    "empty_rate": float((~sets[:, 0] & ~sets[:, 1]).mean()),
-                    "abstain_rate": float((sets[:, 0] == sets[:, 1]).mean()),
-                    "fall_rate": float(test["fell"].mean())})
+        nxt = sl[sl["storm_id"] == storms[(k + 1) % len(storms)]]
+        pooled = sl[sl["storm_id"] != s]
+        for name, cal, mond in (("next storm, marginal", nxt, False),
+                                ("pooled LOSO, marginal", pooled, False),
+                                ("pooled LOSO, Mondrian (ours)", pooled, True)):
+            sc = SplitConformal(mondrian=mond).fit(cal["p_storm"], cal["fell"])
+            sets = sc.sets(test["p_storm"])
+            out.append({"test_storm": int(s), "variant": name, "alpha": config.ALPHA,
+                        "q_low": sc.q_low, "q_high": sc.q_high,
+                        "coverage": sc.coverage(test["p_storm"], test["fell"]),
+                        "coverage_falls": sc.coverage(test["p_storm"], test["fell"], cls=True),
+                        "coverage_no_fall": sc.coverage(test["p_storm"], test["fell"], cls=False),
+                        "both_rate": float((sets[:, 0] & sets[:, 1]).mean()),
+                        "empty_rate": float((~sets[:, 0] & ~sets[:, 1]).mean()),
+                        "abstain_rate": float((~sets[:, 0] & ~sets[:, 1]).mean()),
+                        "screened_in_rate": float(sets[:, 1].mean()),
+                        "falls_screened_in": float(sets[:, 1][
+                            test["fell"].to_numpy().astype(bool)].mean()),
+                        "fall_rate": float(test["fell"].mean())})
     return out
 
 
@@ -101,14 +114,20 @@ def main() -> int:
     print(agree.round(3).to_string(index=False))
 
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(12, 4.5))
-    a1.bar(conf["test_storm"].astype(str), conf["coverage"], color="tab:blue", label="coverage")
+    piv = conf.pivot_table(index="variant", values=["coverage", "coverage_falls",
+                                                    "screened_in_rate"], aggfunc="mean")
+    order = ["next storm, marginal", "pooled LOSO, marginal", "pooled LOSO, Mondrian (ours)"]
+    piv = piv.reindex(order)
+    x = np.arange(len(piv))
+    a1.bar(x - 0.27, piv["coverage"], 0.27, label="coverage (all trees)")
+    a1.bar(x, piv["coverage_falls"], 0.27, label="falls caught by screen (recall)")
+    a1.bar(x + 0.27, piv["screened_in_rate"], 0.27, label="share of trees screened in")
     a1.axhline(1 - config.ALPHA, color="k", ls="--", label=f"target 1 - alpha = {1 - config.ALPHA}")
-    a1.bar(conf["test_storm"].astype(str), conf["abstain_rate"], color="tab:orange",
-           label="abstain rate (set empty or {low, high})")
+    a1.set_xticks(x, [o.replace(", ", "\n") for o in order], fontsize=8)
     a1.set_ylim(0, 1.05)
-    a1.set_xlabel("held-out storm (calibrated on the next storm)")
-    a1.set_title("Split conformal under storm-to-storm shift (SYNTHETIC)")
-    a1.legend(fontsize=8)
+    a1.set_title(f"Split conformal, mean over {conf['test_storm'].nunique()} held-out "
+                 "storms (SYNTHETIC)")
+    a1.legend(fontsize=7, loc="lower left")
     a2.plot(curve["coverage"], curve["selective_brier"], "o-")
     a2.set_xlabel("coverage (share of trees kept, most confident first)")
     a2.set_ylabel("Brier score on kept trees")
