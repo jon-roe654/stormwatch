@@ -2,12 +2,29 @@
 
 from __future__ import annotations
 
+import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_RAW = ROOT / "data" / "raw"
-DATA_PROCESSED = ROOT / "data" / "processed"
+DATA_WARDS = ROOT / "data" / "wards"  # one processed folder per extra ward (ward picker)
+DEFAULT_WARD = "Jayanagar East"  # its data lives in data/processed (the original dev ward)
+
+
+def ward_slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", name.casefold()).strip("_")
+
+
+def ward_dir(name: str) -> Path:
+    """Processed-data folder of a ward."""
+    return ROOT / "data" / "processed" if name == DEFAULT_WARD else DATA_WARDS / ward_slug(name)
+
+
+# STORMWATCH_WARD selects the ward for every pipeline step (set by the ward picker).
+DEV_WARD = os.environ.get("STORMWATCH_WARD", DEFAULT_WARD)
+DATA_PROCESSED = ward_dir(DEV_WARD)
 FIGURES = ROOT / "report" / "figures"
 BENCH_RESULTS = ROOT / "bench" / "results"
 
@@ -18,7 +35,7 @@ CRS_UTM43N = "EPSG:32643"  # metres, used for all distance computations
 # ---------------------------------------------------------------- dev subset
 # Phase 1: restrict the pipeline to one ward while developing.
 DEV_MODE = True
-DEV_WARD = "Jayanagar East"  # name in the 225-ward map (old Jayanagar is split up)
+# DEV_WARD (above) is the ward name in the 225-ward map; Jayanagar East by default.
 # (west, south, east, north) in WGS84. Fallback box around Jayanagar, used for
 # OSM / Open-Meteo downloads only when no ward boundary file names DEV_WARD.
 DEV_BBOX = (77.572, 12.915, 77.600, 12.945)
@@ -130,6 +147,12 @@ RESOLVER_W_SPECIES = 0.15  # score weight: complaint names the candidate's speci
 RESOLVER_MIN_SCORE = 0.5  # top score below this goes to the human queue
 RESOLVER_MIN_MARGIN = 0.05  # ...and so does a top score this close to the runner-up
 RESOLVER_TOP_K = 3
+# Wards with more near-road trees than this plan over the top ones by baseline
+# risk x impact (the travel matrix is O(n^2); graph/matrix.py caps it at 2000).
+PLAN_MAX_CANDIDATES = 1500
+DETOUR_NOTE_S = 120.0  # dashboard: mention the detour in a stop's reason above 2 min
+PRIORITY_BOOST = 2.0  # a prioritised (complained-about) tree outweighs every other tree
+DASH_HIGH_RISK_P = 0.015  # dashboard map/KPI: "high risk" = storm fall probability >= 1.5%
 SHINGLE_K = 5  # character shingles for de-duplication
 MERSENNE_61 = (1 << 61) - 1  # Rabin-Karp / MinHash modulus
 RK_BASE = 257  # rolling-hash base

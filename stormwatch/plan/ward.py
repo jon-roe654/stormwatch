@@ -25,7 +25,12 @@ def ward_tables() -> dict[str, pd.DataFrame]:
     p = config.DATA_PROCESSED
     out = {n: pd.read_parquet(p / f"{n}.parquet")
            for n in ("trees", "nodes", "edges", "pois", "edge_criticality")}
-    out["trees"] = out["trees"][out["trees"]["near_road"].astype(bool)].reset_index(drop=True)
+    trees = out["trees"][out["trees"]["near_road"].astype(bool)]
+    out["meta"] = pd.DataFrame({"near_road_total": [len(trees)]})
+    if len(trees) > config.PLAN_MAX_CANDIDATES:  # big wards: keep the trees that matter most
+        score = trees["p_base"].astype(float) * trees["impact_w"].astype(float)
+        trees = trees.loc[score.nlargest(config.PLAN_MAX_CANDIDATES).index].sort_index()
+    out["trees"] = trees.reset_index(drop=True)
     return out
 
 

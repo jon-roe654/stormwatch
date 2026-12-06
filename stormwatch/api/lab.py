@@ -49,16 +49,18 @@ def shortest_path(pairs: int = 50, seed: int = 0) -> dict:
 
 
 @router.get("/matching")
-def matching(text: str = "leaning honge tree on 4th crs near 27th main") -> dict:
+def matching(text: str = "portia tree near 41st cross road near 29th main road broken branch") -> dict:
     pats = [t.text for t in STATE.resolver.terms]
     norm = normalise(text)
+    tb = time.perf_counter()
+    auto = AhoCorasick(pats)  # built once per gazetteer in production (Resolver)
     t0 = time.perf_counter()
-    ac = AhoCorasick(pats).find(norm)
+    ac = auto.find(norm)
     t1 = time.perf_counter()
     km = kmp_find_all(norm, pats)
     t2 = time.perf_counter()
     return {"patterns": len(pats), "matches": [pats[p] for _, _, p in ac],
-            "aho_corasick_ms": 1e3 * (t1 - t0), "repeated_kmp_ms": 1e3 * (t2 - t1),
+            "aho_corasick_build_ms": 1e3 * (t0 - tb), "aho_corasick_ms": 1e3 * (t1 - t0), "repeated_kmp_ms": 1e3 * (t2 - t1),
             "agree": sorted(ac) == sorted(km)}
 
 

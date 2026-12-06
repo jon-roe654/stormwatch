@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from stormwatch import config
+from stormwatch.api import views
 from stormwatch.plan.instance import Instance
 from stormwatch.plan.routes import Solution
 from stormwatch.plan.ward import storm_p, ward_instance, ward_tables
@@ -30,6 +31,18 @@ class AppState:
         self.complaints: list[dict] = []
         self._ids = itertools.count(1)
         self.blocked_edges: set[int] = set()
+        self.done: set[int] = set()  # tree ids crews have inspected
+        self.fallen: set[int] = set()  # tree ids reported fallen
+
+    def set_storm(self, storm_id: int) -> None:
+        """Switch the active storm: recompute risk, drop plans and complaints."""
+        self.storm_id = storm_id
+        self.__dict__.pop("tree_table", None)
+        self.plans.clear()
+        self.complaints.clear()
+        self.blocked_edges.clear()
+        self.done.clear()
+        self.fallen.clear()
 
     @cached_property
     def tables(self) -> dict[str, pd.DataFrame]:
@@ -67,8 +80,10 @@ class AppState:
 
     def instance(self, crews: int, lead_s: float) -> Instance:
         inst = ward_instance(self.storm_id, n_crews=crews, deadline=lead_s)
-        keep = ~self.tree_table["abstain"].to_numpy()  # abstained trees go to humans
-        inst.q = np.where(keep, inst.q, 0.0)
+        gone = self.tables["trees"]["tree_id"].isin(self.done | self.fallen).to_numpy()
+        # uncertain (abstained) trees stay in the plan: skipping them in a severe storm
+        # drops most of the risk. They are flagged for an arborist instead.
+        inst.q = np.where(~gone, inst.q, 0.0)
         return inst
 
     def store_plan(self, inst: Instance, sol: Solution, solver: str, secs: float,
@@ -83,6 +98,7 @@ class AppState:
         inst, sol = rec["inst"], rec["sol"]
         t = self.tables["trees"]
         routes = []
+        picked = [i for r in sol.routes for i in r]
         for k, r in enumerate(sol.routes):
             stops = []
             sol.obj.reset([])
@@ -93,12 +109,17 @@ class AppState:
                               "lat": float(row["lat"]), "eta_min": round(eta / 60, 1),
                               "p": round(float(inst.q[i]), 4), "w": round(float(
                                   inst.weight[inst.seg[i]]), 3), "marginal_gain": round(g, 5),
-                              "species": str(row["species_clean"])})
-            routes.append({"crew": k + 1, "stops": stops, "end_min": round(sol.end[k] / 60, 1)})
+                              "species": str(row["species_clean"]), "done": False,
+                              **views.stop_details(i, float(inst.q[i]))})
+            routes.append({"crew": k + 1, "stops": stops, "end_min": round(sol.end[k] / 60, 1),
+                           "path": views.route_path(list(r))})
         sol.obj.reset([i for r in sol.routes for i in r])
         return {"plan_id": pid, "solver": rec["solver"], "objective": round(sol.value, 5),
                 "seconds": round(rec["seconds"], 3), "gap": rec["gap"], "routes": routes,
-                "storm_id": self.storm_id}
+                "storm_id": self.storm_id, "deadline_min": round(inst.deadline / 60),
+                "coverage": round(views.coverage(inst.q, inst.seg, inst.weight, picked), 4),
+                "expected_blockages": round(float(inst.q.sum()), 2),
+                "done": sorted(self.done), "fallen": sorted(self.fallen)}
 
 
 STATE = AppState()

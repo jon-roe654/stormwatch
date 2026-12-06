@@ -51,9 +51,10 @@ def evaluate(inst: Instance, sol: Solution, rng: np.random.Generator, draws: int
     insp[[i for r in sol.routes for i in r]] = True
     base = exact_harm(inst.q, inst.seg, inst.weight, [])
     after = exact_harm(inst.q, inst.seg, inst.weight, np.flatnonzero(insp))
-    mc = segment_harm(sample_falls(inst.q, insp, rng, draws), inst.seg, inst.weight)
-    mc0 = segment_harm(sample_falls(inst.q, np.zeros_like(insp), rng, draws), inst.seg,
-                       inst.weight)
+    u = rng.random((draws, inst.n))  # common random numbers: same storm with/without plan
+    mc = segment_harm(u < np.where(insp, (1 - config.RHO) * inst.q, inst.q), inst.seg,
+                      inst.weight)
+    mc0 = segment_harm(u < inst.q, inst.seg, inst.weight)
     out = {"inspected": int(insp.sum()),
            "harm_captured_exact": 1 - after / base if base > 0 else 0.0,
            "harm_captured_mc": 1 - mc.mean() / mc0.mean() if mc0.mean() > 0 else 0.0}

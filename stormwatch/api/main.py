@@ -11,14 +11,17 @@ import time
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 from fastapi import FastAPI, HTTPException, WebSocket
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from stormwatch import config
+from stormwatch.api import views
 from stormwatch.api.lab import router as lab_router
 from stormwatch.api.state import STATE
+from stormwatch.api.wards import router as wards_router
 from stormwatch.plan import baselines
 from stormwatch.plan.alns import alns
 from stormwatch.plan.greedy import ours_greedy
@@ -30,6 +33,7 @@ WEB = Path(__file__).resolve().parents[2] / "web"
 app = FastAPI(title="StormWatch-BLR", version="1.0",
               description="Storm-time tree inspection planning (synthetic storms)")
 app.include_router(lab_router)
+app.include_router(wards_router)
 
 
 class ComplaintIn(BaseModel):
@@ -46,7 +50,7 @@ class PlanIn(BaseModel):
 
 
 class EventIn(BaseModel):
-    type: str = Field(pattern="^(forecast|fall|crew_report)$")
+    type: str = Field(pattern="^(forecast|fall|crew_report|priority)$")
     payload: dict = {}
 
 
@@ -132,7 +136,8 @@ def get_plan(pid: int) -> dict:
 @app.post("/events")
 def events(e: EventIn) -> dict:
     """forecast: {'scale': f} scales risk; fall: {'tree_id'} blocks its road;
-    crew_report: {'tree_id'} marks it done. Each triggers a warm-started re-plan."""
+    crew_report: {'tree_id'} marks it done; priority: {'tree_id'} (e.g. a citizen
+    complaint) forces it into the plan. Each triggers a warm-started re-plan."""
     if not STATE.plans:
         raise HTTPException(400, "make a plan first")
     pid = max(STATE.plans)
@@ -141,8 +146,13 @@ def events(e: EventIn) -> dict:
     ids = list(STATE.tables["trees"]["tree_id"])
     if e.type == "forecast":
         inst.q = inst.q * float(e.payload.get("scale", 1.2))
-    elif e.type in ("fall", "crew_report"):
+    elif e.type == "priority":
         i = ids.index(int(e.payload["tree_id"]))
+        inst.q[i] = max(float(inst.q.max()), config.DASH_HIGH_RISK_P) * config.PRIORITY_BOOST
+    elif e.type in ("fall", "crew_report"):
+        tid = int(e.payload["tree_id"])
+        i = ids.index(tid)
+        (STATE.done if e.type == "crew_report" else STATE.fallen).add(tid)
         inst.q[i] = 0.0
         for r in sol.routes:
             if i in r:
@@ -157,6 +167,34 @@ def events(e: EventIn) -> dict:
                                 sol.routes))
     new_id = STATE.store_plan(inst, new, rec["solver"] + "+replan", time.perf_counter() - t0)
     return STATE.plan_json(new_id)
+
+
+@app.get("/storms")
+def storms() -> dict:
+    return {"active": STATE.storm_id, "storms": views.storms()}
+
+
+@app.post("/storm/{storm_id}")
+def set_storm(storm_id: int) -> dict:
+    if storm_id not in {s["storm_id"] for s in views.storms()}:
+        raise HTTPException(404, "unknown storm")
+    STATE.set_storm(storm_id)
+    return summary()
+
+
+@app.get("/summary")
+def summary() -> dict:
+    t = STATE.tree_table
+    s = next(x for x in views.storms() if x["storm_id"] == STATE.storm_id)
+    nodes = STATE.tables["nodes"]
+    hosp = nodes[nodes["is_hospital"].astype(bool)]
+    return {**s, "ward": config.DEV_WARD, "trees": len(t),
+            "trees_total": int(STATE.tables["meta"]["near_road_total"].iloc[0]), "high_risk_p": config.DASH_HIGH_RISK_P, "high_risk": int((t["p"] >= config.DASH_HIGH_RISK_P).sum()),
+            "expected_falls": round(float(t["p"].sum()), 1),
+            "abstained": int(t["abstain"].sum()),
+            "hospitals": [[float(r.lat), float(r.lon)] for r in hosp.itertuples()],
+            "depot": [float(nodes.iloc[views.road_graph()[1]]["lat"]),
+                      float(nodes.iloc[views.road_graph()[1]]["lon"])]}
 
 
 @app.websocket("/ws/plan/{pid}")
@@ -191,12 +229,15 @@ def export(pid: int, format: str = "csv") -> PlainTextResponse:
 @app.post("/replay")
 def replay(crews: int = 4, lead_h: float = 6.0) -> dict:
     inst = STATE.instance(crews, lead_h * 3600)
+    falls = pd.read_parquet(config.DATA_PROCESSED / "synth_falls.parquet")
+    ids = STATE.tables["trees"]["tree_id"]
+    fell = ids.isin(falls.loc[falls["storm_id"] == STATE.storm_id, "tree_id"]).to_numpy()
     out = {}
     for name, make in (("B0 FIFO", lambda: baselines.fifo(inst)),
                        ("B2 risk", lambda: baselines.risk_greedy(inst, inst.q)),
                        ("B3 impact", lambda: baselines.impact_greedy(inst)),
                        ("Ours-G", lambda: ours_greedy(inst))):
-        out[name] = evaluate(inst, make(), np.random.default_rng(0), draws=200)
+        out[name] = evaluate(inst, make(), np.random.default_rng(0), draws=200, fell=fell)
     return {"storm_id": STATE.storm_id, "crews": crews, "lead_h": lead_h, "planners": out}
 
 
@@ -204,7 +245,13 @@ def replay(crews: int = 4, lead_h: float = 6.0) -> dict:
 def abstention() -> list[dict]:
     t = STATE.tree_table
     q = t[t["abstain"]].nlargest(200, "p")
-    return [{"tree_id": int(r.tree_id), "p": round(r.p, 4), "reason": r.abstain_reason,
+    why = {"RATERS": "arborists disagree on this tree's condition",
+           "CONFORMAL": "model can't tell if it will fall: needs a look",
+           "DQ": "census record looks wrong (size/species)"}
+    return [{"tree_id": int(r.tree_id), "p": round(r.p, 4), "reason": why.get(
+                 r.abstain_reason.split(",")[0], r.abstain_reason), "street":
+             views.stop_details(STATE.tables["trees"].index[STATE.tables["trees"]["tree_id"]
+                                == r.tree_id][0], r.p)["street"],
              "lon": r.lon, "lat": r.lat, "species": str(r.species_clean)} for r in q.itertuples()]
 
 
