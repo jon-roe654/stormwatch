@@ -1,8 +1,9 @@
 """E8: abstention - conformal coverage, risk-coverage curve, model vs rater agreement.
 
 On SYNTHETIC storms and ratings (SPEC 8, E8):
-  * split-conformal over {low, high} storm-level risk, tested leave-one-storm-out with three
-    calibrations (next storm marginal / pooled marginal / pooled Mondrian): coverage overall
+  * split-conformal over {low, high} storm-level risk, tested leave-one-storm-out with five
+    calibrations (next storm marginal / pooled marginal / pooled Mondrian / Mondrian within
+    the storm's gust tercile / weighted Mondrian for covariate shift): coverage overall
     and on the trees that fell (recall of the screen), share of trees screened in, and the
     abstention (empty-set) rate;
   * risk-coverage: selective Brier score when only the most confident trees are kept;
@@ -25,6 +26,7 @@ import pandas as pd
 
 from stormwatch import config
 from stormwatch.risk.abstain import SplitConformal
+from stormwatch.risk.conformal_variants import gust_tercile, severity_sets, weighted_sets
 from stormwatch.risk.dawid_skene import dawid_skene, krippendorff_alpha
 from stormwatch.risk.metrics import brier
 from stormwatch.risk.pipeline import labelled_rows, load_synthetic, loso_predictions, storm_level
@@ -32,25 +34,44 @@ from stormwatch.risk.pipeline import labelled_rows, load_synthetic, loso_predict
 NAME = "e8_abstention"
 
 
-def conformal_rows(sl: pd.DataFrame) -> list[dict]:
-    """Per held-out storm, three calibrations: the old one (the next storm, marginal),
-    pooled other storms (marginal), pooled other storms (Mondrian, ours)."""
+VARIANTS = ["next storm, marginal", "pooled LOSO, marginal", "pooled LOSO, Mondrian (ours)",
+            "Mondrian by gust tercile", "weighted Mondrian (shift)"]
+
+
+def conformal_rows(sl: pd.DataFrame, peak_gust: pd.Series) -> list[dict]:
+    """Per held-out storm, five calibrations: the old one (the next storm, marginal),
+    pooled other storms (marginal / Mondrian), Mondrian within the storm's gust tercile,
+    and weighted Mondrian for covariate shift (risk/conformal_variants.py)."""
     storms = sorted(sl["storm_id"].unique())
     out = []
     for k, s in enumerate(storms):
         test = sl[sl["storm_id"] == s]
         nxt = sl[sl["storm_id"] == storms[(k + 1) % len(storms)]]
         pooled = sl[sl["storm_id"] != s]
+        cal_gust = peak_gust.reindex(pooled["storm_id"]).to_numpy()
+        edges = np.quantile(peak_gust.drop(s).to_numpy(), [1 / 3, 2 / 3])
+        p_t, y_t = test["p_storm"].to_numpy(), test["fell"].to_numpy().astype(bool)
         for name, cal, mond in (("next storm, marginal", nxt, False),
                                 ("pooled LOSO, marginal", pooled, False),
-                                ("pooled LOSO, Mondrian (ours)", pooled, True)):
-            sc = SplitConformal(mondrian=mond).fit(cal["p_storm"], cal["fell"])
-            sets = sc.sets(test["p_storm"])
+                                ("pooled LOSO, Mondrian (ours)", pooled, True),
+                                (VARIANTS[3], pooled, None), (VARIANTS[4], pooled, None)):
+            if mond is not None:
+                sc = SplitConformal(mondrian=mond).fit(cal["p_storm"], cal["fell"])
+                sets, ql, qh = sc.sets(p_t), sc.q_low, sc.q_high
+            elif name == VARIANTS[3]:
+                sets = severity_sets(cal["p_storm"].to_numpy(), cal["fell"].to_numpy(),
+                                     gust_tercile(cal_gust, edges), p_t,
+                                     int(gust_tercile([peak_gust[s]], edges)[0]))
+                ql = qh = np.nan
+            else:
+                sets = weighted_sets(cal["p_storm"].to_numpy(), cal["fell"].to_numpy(), p_t)
+                ql = qh = np.nan
+            hit = np.where(y_t, sets[:, 1], sets[:, 0])
             out.append({"test_storm": int(s), "variant": name, "alpha": config.ALPHA,
-                        "q_low": sc.q_low, "q_high": sc.q_high,
-                        "coverage": sc.coverage(test["p_storm"], test["fell"]),
-                        "coverage_falls": sc.coverage(test["p_storm"], test["fell"], cls=True),
-                        "coverage_no_fall": sc.coverage(test["p_storm"], test["fell"], cls=False),
+                        "q_low": ql, "q_high": qh,
+                        "coverage": float(hit.mean()),
+                        "coverage_falls": float(hit[y_t].mean()) if y_t.any() else np.nan,
+                        "coverage_no_fall": float(hit[~y_t].mean()),
                         "both_rate": float((sets[:, 0] & sets[:, 1]).mean()),
                         "empty_rate": float((~sets[:, 0] & ~sets[:, 1]).mean()),
                         "abstain_rate": float((~sets[:, 0] & ~sets[:, 1]).mean()),
@@ -103,7 +124,7 @@ def main() -> int:
         print("run `make data` and `make storms` first", file=sys.stderr)
         return 1
     sl = storm_level(loso_predictions(labelled_rows(trees, weather, falls)))
-    conf = pd.DataFrame(conformal_rows(sl))
+    conf = pd.DataFrame(conformal_rows(sl, weather.groupby("storm_id")["gust_ms"].max()))
     agree = pd.DataFrame(agreement(sl, ratings))
     curve = risk_coverage(sl)
     config.BENCH_RESULTS.mkdir(parents=True, exist_ok=True)
@@ -116,7 +137,7 @@ def main() -> int:
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(12, 4.5))
     piv = conf.pivot_table(index="variant", values=["coverage", "coverage_falls",
                                                     "screened_in_rate"], aggfunc="mean")
-    order = ["next storm, marginal", "pooled LOSO, marginal", "pooled LOSO, Mondrian (ours)"]
+    order = VARIANTS
     piv = piv.reindex(order)
     x = np.arange(len(piv))
     a1.bar(x - 0.27, piv["coverage"], 0.27, label="coverage (all trees)")

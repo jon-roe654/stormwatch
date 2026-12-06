@@ -76,9 +76,13 @@ def main() -> int:
     e8 = pd.read_csv(R / "e8_abstention.csv")
     c = e8[e8["section"] == "conformal"].groupby("variant")[
         ["coverage", "coverage_falls", "screened_in_rate"]].mean()
-    mond = next(i for i in c.index if "Mondrian" in i)
+    mond = "pooled LOSO, Mondrian (ours)"
     m["cMondFalls"] = pct(c.at[mond, "coverage_falls"])
     m["cMondScreen"] = pct(c.at[mond, "screened_in_rate"])
+    for key, name in (("cSev", "Mondrian by gust tercile"), ("cWtd", "weighted Mondrian (shift)")):
+        if name in c.index:  # Phase 2c variants
+            m[key + "Falls"] = pct(c.at[name, "coverage_falls"])
+            m[key + "Screen"] = pct(c.at[name, "screened_in_rate"])
     m["cMargFalls"] = pct(c.at["pooled LOSO, marginal", "coverage_falls"])
     m["cMargAll"] = pct(c.at["pooled LOSO, marginal", "coverage"])
     m["cNextFalls"] = pct(c.at["next storm, marginal", "coverage_falls"])

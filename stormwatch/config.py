@@ -249,6 +249,12 @@ ALNS_SEGMENT = 50  # iterations between weight updates
 ALNS_T0_FRAC = 0.05  # initial SA temperature as a fraction of the initial objective
 ALNS_COOLING = 0.999
 ALNS_SEED = 0
+# Conformal variants under storm shift (risk/conformal_variants.py, E8)
+CONFORMAL_Z_CENTER = -4.0  # logit p is centred / scaled before the shift classifier
+CONFORMAL_Z_SCALE = 2.0
+LOGIT_NEWTON_ITERS = 50
+LOGIT_RIDGE = 1.0  # L2 penalty of the calibration-vs-test classifier
+LOGIT_CLIP = 30.0  # clip log-odds so weights stay finite
 ALNS_REMOVAL_TABU = True  # repair first without the trees just removed (see plan/alns.py)
 ILP_MAX_TREES = 40
 ILP_MAX_CREWS = 3
