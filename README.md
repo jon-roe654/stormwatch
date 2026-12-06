@@ -21,7 +21,7 @@ Paper: [`report/paper/stormwatch.pdf`](report/paper/stormwatch.pdf) (rebuild wit
 
 Every graph, string, heap, flow, k-d tree and union-find algorithm is hand-written in
 `stormwatch/` (numba kernels with pure-Python fallbacks) and property-tested against
-networkx / SciPy (141 pytest + hypothesis tests).
+networkx / SciPy (pytest + hypothesis tests).
 
 > **Data honesty:** OpenStreetMap roads, hospitals, power lines and the BBMP census trees
 > (1,419 trees, Jayanagar East) are real. Storms, falls, arborist ratings and complaints are
@@ -50,7 +50,7 @@ networkx / SciPy (141 pytest + hypothesis tests).
 uv venv -p 3.11
 uv pip install -e ".[osm,dev,api-test]"
 mingw32-make data          # OSM ward graph + trees + impact + synthetic complaints/storms
-mingw32-make test          # 141 tests
+mingw32-make test
 mingw32-make bench         # E1-E10 -> bench/results/*.csv, report/figures/*.png
 mingw32-make paper         # report/paper/stormwatch.pdf (needs MiKTeX or TeX Live)
 ```

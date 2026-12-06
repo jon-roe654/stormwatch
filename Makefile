@@ -50,6 +50,7 @@ web:
 	@echo "Dashboard: run make api, then open http://localhost:8000/"
 
 report: bench
+	$(PY) scripts/plot_architecture.py
 	$(PY) scripts/plot_ward_trees.py
 	$(PY) scripts/plot_ward_criticality.py
 	$(MAKE) paper

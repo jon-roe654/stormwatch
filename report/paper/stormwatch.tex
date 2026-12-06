@@ -221,6 +221,13 @@ Dawid--Skene EM & rater consensus & $O(nK^2)$ per iter \\
 Mondrian/wtd.\ conformal & abstention & $O(n\log n)$ \\\bottomrule
 \end{tabular}\end{table}
 
+\begin{figure}[t]\centering
+\includegraphics[width=\columnwidth]{architecture.png}
+\caption{Architecture: open data and labelled synthetic storms feed the algorithm cores; a
+FastAPI service serves the control-room dashboard and the crew phone view, whose reports
+trigger re-planning.}\label{fig:arch}
+\end{figure}
+
 \section{System}
 A FastAPI service exposes every algorithm as a typed endpoint (trees, complaints, plan, events,
 replay, export as CSV/GPX) and serves a Leaflet dashboard (complaint posterior heat ring, reason-coded review queue, crew phone view) with a risk map, storm mode, complaint
