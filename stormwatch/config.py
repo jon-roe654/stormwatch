@@ -76,8 +76,10 @@ POWER_LINE_TAGS = {"power": ["line", "minor_line"]}
 HOSPITAL_SEARCH_KM = 8.0  # SPEC 5.2: hospitals within 8 km of the ward are sinks
 OSM_RETRIES = 5  # extra attempts after an Overpass server error (exponential backoff)
 OSM_RETRY_WAIT_S = 15.0  # first backoff wait; doubles each attempt
-# Overpass endpoint (None = OSMnx default, overpass-api.de, often at capacity).
-OVERPASS_URL: str | None = None
+# Overpass endpoint: the kumi.systems mirror (overpass-api.de rate-limits multi-ward builds);
+# STORMWATCH_OVERPASS_URL overrides it, an empty value means the OSMnx default.
+OVERPASS_URL: str | None = os.environ.get(
+    "STORMWATCH_OVERPASS_URL", "https://overpass.kumi.systems/api") or None
 # scripts/build_wards.py: whole-ward retries after a failure, waiting for Overpass to reset.
 WARD_BUILD_RETRIES = 2
 WARD_BUILD_COOLDOWN_S = 600.0
