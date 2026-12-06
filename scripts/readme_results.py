@@ -19,26 +19,26 @@ START, END = "<!-- results:start -->", "<!-- results:end -->"
 
 ROWS = [
     ("E1", "Does planning beat complaint order?",
-     "Ours-ALNS captures a median **{eOneRatio}x** the harm of FIFO at equal crew-hours "
-     "({eOneConfigs} configurations)"),
+     ("Ours-ALNS captures a median **{eOneRatio}x** the harm of FIFO at equal crew-hours "
+     "({eOneConfigs} configurations)")),
     ("E2", "How close is ALNS to optimal?",
-     "Gap {eTwoGapMean} where CBC proves optimality (n <= {eTwoOptN}); beyond that ALNS beats "
-     "the timed-out ILP incumbent on {eTwoBeatCount} instances (median {eTwoBeatMed})"),
+     ("Gap {eTwoGapMean} where CBC proves optimality (n <= {eTwoOptN}); beyond that ALNS beats "
+     "the timed-out ILP incumbent on {eTwoBeatCount} instances (median {eTwoBeatMed})")),
     ("E3", "Does submodularity matter?",
-     "Ours-G beats modular impact-greedy on {eThreeWinsRd} road seeds "
-     "(gain {eThreeGainRd}, p = {eThreePRd})"),
+     ("Ours-G beats modular impact-greedy on {eThreeWinsRd} road seeds "
+     "(gain {eThreeGainRd}, p = {eThreePRd})")),
     ("E4", "Does min-cut impact pick the right trees?",
      "**-{eFourCut}** ambulance access lost vs uniform weights"),
-    ("E6", "Complaint resolution", "Auto-dispatch hit rate {rAutoHit}; Aho-Corasick "
-     "{acSpeedup}x faster than repeated KMP"),
-    ("E7", "De-duplication", "Posterior overlap F1 {dOursLo} at {dLoDens}/km2 and {dOursHi} at "
-     "{dHiDens}/km2; text-only {dTextHi} at {dHiDens}/km2"),
-    ("E8", "Abstention", "Mondrian conformal keeps **{cMondFalls}** of falls (screens "
+    ("E6", "Complaint resolution", ("Auto-dispatch hit rate {rAutoHit}; Aho-Corasick "
+     "{acSpeedup}x faster than repeated KMP")),
+    ("E7", "De-duplication", ("Posterior overlap F1 {dOursLo} at {dLoDens}/km2 and {dOursHi} at "
+     "{dHiDens}/km2; text-only {dTextHi} at {dHiDens}/km2")),
+    ("E8", "Abstention", ("Mondrian conformal keeps **{cMondFalls}** of falls (screens "
      "{cMondScreen}); severity Mondrian {cSevFalls} ({cSevScreen}); weighted {cWtdFalls} "
-     "({cWtdScreen}); marginal keeps {cMargFalls}"),
+     "({cWtdScreen}); marginal keeps {cMargFalls}")),
     ("E9", "Calibration", "LOSO AUROC {aucIso}-{aucPrior}; ECE {ecePrior} -> {eceIso}"),
-    ("E10", "Scalability", "Dijkstra on {eTenBigN} nodes in {eTenBigMs} ms; k-d build of "
-     "{eTenKdN} trees in {eTenKdS} s"),
+    ("E10", "Scalability", ("Dijkstra on {eTenBigN} nodes in {eTenBigMs} ms; k-d build of "
+     "{eTenKdN} trees in {eTenKdS} s")),
 ]
 
 
