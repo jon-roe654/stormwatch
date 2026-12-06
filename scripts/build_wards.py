@@ -35,12 +35,22 @@ def build(name: str) -> bool:
                            capture_output=True, text=True, encoding="utf-8", errors="replace",
                            check=False, creationflags=LOW_PRIORITY)
         if p.returncode != 0:
-            print(f"{name}: FAILED at '{label}'\n{(p.stdout + p.stderr)[-800:]}")
+            print(f"{name}: FAILED at '{label}'\n{(p.stdout + p.stderr)[-800:]}", flush=True)
             return False
     print(f"{name}: built in {time.perf_counter() - t0:.0f} s", flush=True)
     return True
 
 
 if __name__ == "__main__":
-    ok = [build(n) for n in sys.argv[1:]]
+    ok = []
+    for n in sys.argv[1:]:
+        done = build(n)
+        for _ in range(config.WARD_BUILD_RETRIES):
+            if done:
+                break
+            # Overpass rate-limits bursts of downloads; wait for it to reset, then retry.
+            print(f"{n}: cooling down {config.WARD_BUILD_COOLDOWN_S:.0f} s", flush=True)
+            time.sleep(config.WARD_BUILD_COOLDOWN_S)
+            done = build(n)
+        ok.append(done)
     raise SystemExit(0 if all(ok) else 1)
