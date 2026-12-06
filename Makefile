@@ -56,6 +56,7 @@ report: bench
 
 paper:  # numbers come from bench/results/*.csv; needs a LaTeX install (MiKTeX / TeX Live)
 	$(PY) scripts/paper_numbers.py
+	$(PY) scripts/readme_results.py
 	cd report/paper && pdflatex -interaction=nonstopmode stormwatch.tex && pdflatex -interaction=nonstopmode stormwatch.tex
 
 lint:

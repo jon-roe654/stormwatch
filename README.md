@@ -30,18 +30,19 @@ networkx / SciPy (141 pytest + hypothesis tests).
 
 ## Results (`make bench`; all numbers in the paper are generated from these CSVs)
 
+<!-- results:start -->
 | Exp | Question | Result |
 |---|---|---|
-| E1 | Does planning beat complaint order? | Ours-ALNS captures a median **8.8×** the harm of FIFO at equal crew-hours (6 storms × crews {2,4,8} × lead {3,6,12} h) |
-| E2 | How close is ALNS to optimal? | Gap 0% where CBC proves optimality (n = 10); for n = 15–30 the ILP times out at 60 s and ALNS beats its incumbent on 16/16 instances |
-| E3 | Does submodularity matter? | Ours-G beats modular impact-greedy on 58/60 paired seeds (0 losses, Wilcoxon p < 1e-5) but only by ~1.8%; the impact term carries most of the gain |
-| E4 | Does min-cut impact pick the right trees? | **−27%** ambulance access lost vs uniform weights (Monte Carlo through the cascade update) |
-| E5 | Re-planning speed | 1,405 candidates, 6 crews: p50 2.1 s, p95 2.3 s (target < 3 s); Fibonacci heap fastest decrease-key |
-| E6 | Complaint resolution | Dispatch point within 30 m: **94%** with GPS, 51% text-only (= 92% of an oracle ceiling); exact single-tree ID is information-theoretically capped (~14% oracle) because trees are ~3 m apart |
-| E7 | De-duplication | Posterior-overlap rule best or tied across a 5–600 incidents/km² sweep; text-only collapses with density (F1 0.006 at 600/km²) |
-| E8 | Abstention | Mondrian conformal keeps **84%** of falling trees in the pool; marginal conformal keeps **0%** while reporting 81% "coverage" |
-| E9 | Calibration | Leave-one-storm-out AUROC 0.85–0.87; isotonic ECE 0.002 |
-| E10 | Scalability | Log-log slopes match theory (Dijkstra 1.10, k-d build 1.05, lazy greedy 1.10) up to 256k-node graphs and 680k trees |
+| E1 | Does planning beat complaint order? | Ours-ALNS captures a median **8.8x** the harm of FIFO at equal crew-hours (54 configurations) |
+| E2 | How close is ALNS to optimal? | Gap 0.00% where CBC proves optimality (n <= 10); beyond that ALNS beats the timed-out ILP incumbent on 16/16 instances (median 26%) |
+| E3 | Does submodularity matter? | Ours-G beats modular impact-greedy on 30/30 road seeds (gain 1.9%, p = 9e-10) |
+| E4 | Does min-cut impact pick the right trees? | **-27%** ambulance access lost vs uniform weights |
+| E6 | Complaint resolution | Auto-dispatch hit rate 89%; Aho-Corasick 3,897x faster than repeated KMP |
+| E7 | De-duplication | Posterior overlap F1 0.68 at 5/km2 and 0.35 at 600/km2; text-only 0.01 at 600/km2 |
+| E8 | Abstention | Mondrian conformal keeps **84%** of falls (screens 85%); severity Mondrian 87% (87%); weighted 72% (91%); marginal keeps 0% |
+| E9 | Calibration | LOSO AUROC 0.851-0.870; ECE 0.0108 -> 0.0019 |
+| E10 | Scalability | Dijkstra on 255,025 nodes in 52 ms; k-d build of 680,000 trees in 0.41 s |
+<!-- results:end -->
 
 ## Setup (Windows, Python 3.11)
 

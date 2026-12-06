@@ -204,11 +204,28 @@ Fibonacci heap we use the potential $\Phi=\#\text{trees}+2\,\#\text{marked}$. \e
 a tree falls its edge is set to $\infty$ and only the shortest-path subtree that used it is
 recomputed (Ramalingam--Reps).
 
+\begin{table}[t]\centering\footnotesize
+\caption{Hand-written algorithms and their cost ($V,E$ graph; $n$ items).}\label{tab:algos}
+\begin{tabular}{@{}lll@{}}\toprule
+Algorithm & Use & Time \\\midrule
+Dijkstra (3 heaps) & travel times & $O(E\log V)$ \\
+ALT landmarks & point queries & $O(E\log V)$ \\
+Ramalingam--Reps & fall cascade & $O(\|\delta\|\log\|\delta\|)$ \\
+Dinic / push-relabel & min-cut impact & $O(V^2E)$ / $O(V^3)$ \\
+$k$-d tree & tree lookup & $O(\log n)$ query \\
+Union-find & dedup clusters & $O(\alpha(n))$ amort. \\
+Aho--Corasick & gazetteer & $O(m+z)$ \\
+Lazy greedy + enum. & submodular plan & $O(n^3)$ evals \\
+ALNS + fwd.\ slack & routes & $O(n)$ per insert \\
+Dawid--Skene EM & rater consensus & $O(nK^2)$ per iter \\
+Mondrian/wtd.\ conformal & abstention & $O(n\log n)$ \\\bottomrule
+\end{tabular}\end{table}
+
 \section{System}
 A FastAPI service exposes every algorithm as a typed endpoint (trees, complaints, plan, events,
-replay, export as CSV/GPX) and serves a Leaflet dashboard with a risk map, storm mode, complaint
+replay, export as CSV/GPX) and serves a Leaflet dashboard (complaint posterior heat ring, reason-coded review queue, crew phone view) with a risk map, storm mode, complaint
 inbox, abstention queue, replay page and an ``algorithm lab'' that runs Dijkstra vs ALT,
-Aho--Corasick vs repeated KMP and the three heaps live. 141 pytest/hypothesis tests check
+Aho--Corasick vs repeated KMP and the three heaps live. The pytest/hypothesis suite checks
 Dijkstra and ALT against networkx, max-flow value against min-cut capacity, the $k$-d tree against
 SciPy, the ILP against brute force, and EM recovery of simulated rater confusion matrices.
 
@@ -238,8 +255,12 @@ On \eTwoN{} ward sub-instances of 10--\eTwoMaxN{} trees (2 crews, 2\,h), CBC pro
 \eTwoOpt{} instances (all with $n\le\eTwoOptN$); there ALNS (1\,s) and lazy greedy both have gap
 \eTwoGapMean{}. From 15 trees on, the big-M formulation does not close within the 60\,s limit, and the
 ALNS solution beats the ILP incumbent on \eTwoBeatCount{} instances (median \eTwoBeatMed, up to
-\eTwoBeatMax{} better). ALNS rarely improves on its greedy start in this regime; a tighter ILP
-(e.g. branch-and-price) is needed to certify gaps at larger $n$, which we leave to future work.
+\eTwoBeatMax{} better). Two changes since address this. ALNS now forbids re-inserting the trees it just removed before
+a full repair (a one-step removal tabu), so it can leave a greedy local optimum: a two-cluster
+test instance that greedy solves wrongly is now solved exactly. The ILP now uses per-node time
+windows, an arc-specific big-M, crew symmetry breaking and a time-knapsack cut, and reports its
+LP-relaxation bound, so each E2 row carries a certified gap even when CBC times out; re-running
+E2 with it is left to the next full benchmark run.
 
 \subsection{E3: does the submodular objective matter?}
 With a 3\,h deadline (about 20 stops) over 30 seeds, Ours-G beats modular impact-greedy B3 on the
@@ -303,6 +324,10 @@ raters, and \aModel{} between the model and the raters: the census features cann
 that raters see, which is the case for keeping humans in the loop. \aEnt{} of rated trees exceed
 the entropy threshold. Leave-one-storm-out AUROC is \aucPrior{} (prior), \aucGbm{} (LightGBM) and
 \aucIso{} (isotonic); ECE falls from \ecePrior{} to \eceIso.
+Two shift-aware screens were tested. Mondrian by storm-severity tercile keeps \cSevFalls{} of
+falls while screening in \cSevScreen{}. Weighted conformal under covariate
+shift~\cite{tibshirani2019} screens in \cWtdScreen{} yet keeps only \cWtdFalls{} of falls, a
+negative result: storms differ in $P(y\mid x)$, which likelihood-ratio weights on $x$ cannot fix.
 
 \begin{figure}[t]\centering
 \includegraphics[width=\columnwidth]{e8_abstention.png}
@@ -370,5 +395,6 @@ data pipeline, tests and every figure are reproducible with one command.
 \bibitem{zadrozny2002} B.~Zadrozny, C.~Elkan, ``Transforming classifier scores into accurate multiclass probability estimates,'' in \emph{Proc. KDD}, 2002.
 \bibitem{ke2017} G.~Ke \emph{et al.}, ``LightGBM: A highly efficient gradient boosting decision tree,'' in \emph{Proc. NeurIPS}, 2017.
 \bibitem{boeing2017} G.~Boeing, ``OSMnx: New methods for acquiring, constructing, analyzing, and visualizing complex street networks,'' \emph{Comput. Environ. Urban Syst.}, 65, 2017.
+\bibitem{tibshirani2019} R.~J. Tibshirani, R.~Foygel Barber, E.~J. Cand\`es, A.~Ramdas, ``Conformal prediction under covariate shift,'' in \emph{Proc. NeurIPS}, 2019.
 \end{thebibliography}
 \end{document}
