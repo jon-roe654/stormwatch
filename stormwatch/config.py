@@ -118,6 +118,77 @@ BENCH_FLOW_SIZES = (50, 200, 800)  # random-graph node counts for the max-flow b
 BENCH_FLOW_DEGREE = 4  # random-graph average out-degree
 BENCH_FLOW_REPEATS = 5
 
+# ---------------------------------------------------------------- complaints (SPEC 5.3-5.4)
+FUZZY_MAX_EDIT = 2  # banded edit-distance bound for the BK-tree fallback (k <= 2)
+FUZZY_MIN_LEN = 4  # tokens shorter than this are never fuzzy-corrected
+FUZZY_SHORT_LEN = 6  # tokens shorter than this allow only 1 edit
+RESOLVER_RADIUS_M = 30.0  # k-d tree radius around the located region for candidate trees
+NEAR_STREET_M = 150.0  # "on A near B": points of A within this of B (about one block)
+RESOLVER_W_STREET = 0.5  # score weight: candidate's road is one of the matched streets
+RESOLVER_W_DIST = 0.35  # score weight: exp(-distance / RESOLVER_RADIUS_M)
+RESOLVER_W_SPECIES = 0.15  # score weight: complaint names the candidate's species
+RESOLVER_MIN_SCORE = 0.5  # top score below this goes to the human queue
+RESOLVER_MIN_MARGIN = 0.05  # ...and so does a top score this close to the runner-up
+RESOLVER_TOP_K = 3
+SHINGLE_K = 5  # character shingles for de-duplication
+MERSENNE_61 = (1 << 61) - 1  # Rabin-Karp / MinHash modulus
+RK_BASE = 257  # rolling-hash base
+MINHASH_N = 128
+LSH_BANDS = 32
+LSH_ROWS = 4  # LSH_BANDS * LSH_ROWS must equal MINHASH_N
+MINHASH_SEED = 7
+DEDUP_JACCARD = 0.5  # estimated Jaccard needed to merge two complaints
+COMPLAINT_DEDUP_RADIUS_M = 30.0  # ...and same matched tree or within this distance
+# When either complaint has no precise location (no GPS, no confident tree), merge only on
+# near-copy text that names exactly the same streets.
+DEDUP_JACCARD_NO_LOCATION = 0.8
+# synthetic complaints (io/synth_complaints.py -> data/processed/synth_complaints.parquet)
+SYNTH_SEED = 11
+SYNTH_N_INCIDENTS = 500
+SYNTH_DUP_P = 0.5  # geometric: P(another report of the same incident)
+SYNTH_MAX_REPORTS = 6
+SYNTH_P_KANGLISH = 0.4
+SYNTH_P_ABBREV = 0.5  # per word that has an abbreviation
+SYNTH_P_TYPO = 0.15  # per eligible word
+SYNTH_P_FORWARD = 0.6  # a repeat report is a re-typed copy of the first (forwards)
+SYNTH_P_GPS = 0.3
+SYNTH_GPS_SIGMA_M = 15.0
+SYNTH_P_CROSS_STREET = 0.8  # complaint also names a nearby crossing street
+SYNTH_CROSS_MAX_M = NEAR_STREET_M  # same meaning of "near" as the resolver
+E6_N_COMPLAINTS = 500
+E6_GAZETTEER_SIZES = (100, 300, 1000, 3000, 10000)
+E6_TEXT_REPEATS = 3
+E6_MATCH_TEXTS = 100  # complaints scanned in the AC-vs-KMP timing (KMP is slow)
+
+# ---------------------------------------------------------------- risk (SPEC 6)
+# Physics-style prior p = sigmoid(a + b (gust - g_species) + c rain72 + d log girth),
+# hand-set (not fitted): ~0.1%/h for an average tree in calm air, rising ~1.35x per m/s
+# of gust above the species threshold, ~1.3x per 10 mm of 72 h rain.
+PRIOR_A = -7.0
+PRIOR_B = 0.30
+PRIOR_C = 0.025
+PRIOR_D = 0.40
+PRIOR_LOG_GIRTH_REF = 4.6  # log(100 cm); the census has no girth, so this reference is used
+# Gust (m/s) at which each brittleness class starts to fail (0 = sturdy .. 2 = brittle).
+BRITTLENESS_GUST_MS = {0: 22.0, 1: 18.0, 2: 14.0}
+LGBM_PARAMS = {"n_estimators": 200, "learning_rate": 0.05, "num_leaves": 15,
+               "min_child_samples": 20, "subsample": 0.8, "subsample_freq": 1,
+               "verbose": -1, "random_state": 0}
+CASE_CONTROL_RATIO = 20  # negatives sampled per positive (SPEC 6.1)
+N_CALIBRATION_BINS = 10  # ECE / reliability diagram
+HIGH_RISK_P = 0.05  # storm-level fall probability that counts as "high" risk (6.4 classes)
+DS_TOL = 1e-6  # Dawid-Skene stop: log-likelihood change below this
+DS_MAX_ITER = 500
+DS_ENTROPY_TAU = 0.8  # abstain when the Dawid-Skene posterior entropy (nats) exceeds this
+N_RISK_CLASSES = 4  # arborist rating scale 1-4
+# synthetic storms (io/synth_storms.py -> data/processed/synth_*.parquet)
+SYNTH_N_STORMS = 6
+SYNTH_STORM_HOURS = 18  # T-12 h .. T+6 h
+SYNTH_STORM_PEAK_HOUR = 12
+SYNTH_PEAK_GUST_MS = (18.0, 32.0)
+SYNTH_N_RATERS = 5
+SYNTH_RATED_TREES = 300
+
 # ---------------------------------------------------------------- planning (later phases)
 RHO = 0.7  # risk reduction from an inspection (SPEC 5.5)
 LAMBDA = 1.0  # concavity of the harm surrogate (SPEC 5.5)

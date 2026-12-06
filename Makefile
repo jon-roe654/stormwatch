@@ -5,7 +5,7 @@ else
 PY ?= .venv/bin/python
 endif
 
-.PHONY: venv data impact test bench api web report lint fmt
+.PHONY: venv data impact complaints storms test bench api web report lint fmt
 
 venv:
 	uv venv -p 3.11 .venv
@@ -14,11 +14,17 @@ venv:
 data:
 	$(PY) -m stormwatch.io.build_data
 	$(PY) scripts/plot_ward_trees.py
-	$(MAKE) impact
+	$(MAKE) impact complaints storms
 
 impact:
 	$(PY) -m stormwatch.graph.impact
 	$(PY) scripts/plot_ward_criticality.py
+
+complaints:  # SYNTHETIC complaints with ground truth (E6 / E7)
+	$(PY) -m stormwatch.io.synth_complaints
+
+storms:  # SYNTHETIC storms, falls and arborist ratings (E8 / E9, replay)
+	$(PY) -m stormwatch.io.synth_storms
 
 test:
 	$(PY) -m pytest
@@ -26,6 +32,10 @@ test:
 bench:
 	$(PY) bench/dijkstra_vs_alt.py
 	$(PY) bench/maxflow.py
+	$(PY) bench/e6_resolver.py
+	$(PY) bench/e7_dedup.py
+	$(PY) bench/e8_abstention.py
+	$(PY) bench/e9_calibration.py
 
 api:
 	@echo "API is built in Phase 8."
