@@ -195,6 +195,29 @@ LAMBDA = 1.0  # concavity of the harm surrogate (SPEC 5.5)
 ALPHA = 0.1  # conformal miscoverage level (SPEC 6.4)
 ALNS_TIME_BUDGET_S = 5.0
 REPLAN_TIME_BUDGET_S = 2.0
+SERVICE_S = 15 * 60.0  # time a crew spends at one tree (inspect / prune)
+STORM_LEAD_S = 6 * 3600.0  # default time until the storm (route deadline tau)
+N_CREWS = 4
+W_FLOOR = 0.05  # segment weight W_j = W_FLOOR + criticality c_e (no road is worthless)
+TRAVEL_EST_NEIGHBOURS = 5  # greedy cost: mean travel to this many nearest candidates
+PARTIAL_ENUM_SEED = 3  # size of the seed sets for the (1 - 1/e) partial enumeration
+ALNS_REMOVE_FRAC = (0.10, 0.30)
+ALNS_SCORES = (33.0, 9.0, 3.0)  # new best, improved, accepted (SPEC 5.6)
+ALNS_REACTION = 0.2  # adaptive weight smoothing
+ALNS_SEGMENT = 50  # iterations between weight updates
+ALNS_T0_FRAC = 0.05  # initial SA temperature as a fraction of the initial objective
+ALNS_COOLING = 0.999
+ALNS_SEED = 0
+ILP_MAX_TREES = 40
+ILP_MAX_CREWS = 3
+ILP_TIME_LIMIT_S = 60.0
+RG_MAX_TREES = 15  # recursive greedy only on tiny instances
+RG_BUDGET_SPLITS = 4  # budget split points tried per recursion level
+E2_N_INSTANCES = 50
+E2_SIZES = (15, 20, 25, 30, 35, 40)
+E2_CREWS = 2
+E2_LEAD_S = 2 * 3600.0
+E3_N_SEEDS = 30
 
 
 @dataclass(frozen=True)

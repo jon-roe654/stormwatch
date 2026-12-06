@@ -36,12 +36,14 @@ bench:
 	$(PY) bench/e7_dedup.py
 	$(PY) bench/e8_abstention.py
 	$(PY) bench/e9_calibration.py
+	$(PY) bench/e2_e3_planning.py
+	$(PY) bench/e1_e4_e5_replay.py
 
 api:
-	@echo "API is built in Phase 8."
+	$(PY) -m uvicorn stormwatch.api.main:app --port 8000
 
 web:
-	@echo "Dashboard is built in Phase 8."
+	@echo "Dashboard: run make api, then open http://localhost:8000/"
 
 report: bench
 	$(PY) scripts/plot_ward_trees.py

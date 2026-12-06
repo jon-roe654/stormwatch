@@ -75,3 +75,28 @@ def zone_of(trees: pd.DataFrame, n_zones: int = 4) -> pd.Series:
     """Spatial blocks for leave-one-zone-out CV: equal-count longitude strips."""
     q = np.quantile(trees["lon"], np.linspace(0, 1, n_zones + 1)[1:-1])
     return pd.Series(np.searchsorted(q, trees["lon"].to_numpy()), index=trees["tree_id"].to_numpy())
+
+
+RISK_FILE = "synth_risk.parquet"
+
+
+def load_risk() -> pd.DataFrame:
+    """Saved hourly out-of-sample predictions (run `python -m stormwatch.risk.pipeline`)."""
+    return pd.read_parquet(config.DATA_PROCESSED / RISK_FILE)
+
+
+def main() -> int:
+    try:
+        trees, weather, falls = load_synthetic()
+    except FileNotFoundError:
+        print("run `make data` and `make storms` first")
+        return 1
+    pred = loso_predictions(labelled_rows(trees, weather, falls))
+    cols = ["storm_id", "tree_id", "hour", "fell", "gust_ms"] + [f"p_{m}" for m in MODELS]
+    pred[cols].to_parquet(config.DATA_PROCESSED / RISK_FILE, index=False)
+    print(f"wrote data/processed/{RISK_FILE}: {len(pred):,} SYNTHETIC-storm predictions")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

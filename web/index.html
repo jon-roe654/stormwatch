@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>StormWatch-BLR</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root { --bg:#0f172a; --panel:#1e293b; --fg:#e2e8f0; --mut:#94a3b8; --acc:#38bdf8; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px system-ui, sans-serif; background:var(--bg); color:var(--fg); display:flex; height:100vh; }
+  aside { width:380px; background:var(--panel); padding:12px; overflow:auto; }
+  #map { flex:1; }
+  h1 { font-size:18px; margin:0 0 4px; } .mut { color:var(--mut); font-size:12px; }
+  nav { display:flex; flex-wrap:wrap; gap:4px; margin:10px 0; }
+  nav button, .btn { background:#334155; color:var(--fg); border:0; padding:6px 10px; border-radius:6px; cursor:pointer; }
+  nav button.on, .btn:hover { background:var(--acc); color:#000; }
+  section { display:none; } section.on { display:block; }
+  label { display:block; margin:6px 0 2px; color:var(--mut); }
+  input, select, textarea { width:100%; background:#0f172a; color:var(--fg); border:1px solid #475569; border-radius:6px; padding:6px; }
+  table { width:100%; border-collapse:collapse; font-size:12px; margin-top:8px; }
+  td, th { border-bottom:1px solid #334155; padding:3px; text-align:left; }
+  pre { background:#0f172a; padding:8px; border-radius:6px; white-space:pre-wrap; font-size:12px; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>StormWatch-BLR</h1>
+  <div class="mut">Storm-time tree inspection planner · synthetic storms (synth_*)</div>
+  <nav id="tabs">
+    <button data-t="map" class="on">Risk map</button><button data-t="plan">Storm plan</button>
+    <button data-t="complaints">Complaints</button><button data-t="abst">Abstention</button>
+    <button data-t="replay">Replay</button><button data-t="lab">Algorithm lab</button>
+  </nav>
+
+  <section id="map-s" class="on">
+    <label>Min fall probability</label><input id="minp" type="number" value="0" step="0.01">
+    <button class="btn" onclick="loadTrees()">Show trees</button>
+    <div id="treeinfo" class="mut"></div>
+  </section>
+
+  <section id="plan-s">
+    <label>Crews</label><input id="crews" type="number" value="4" min="1" max="12">
+    <label>Storm ETA (h)</label><input id="eta" type="number" value="6" step="0.5">
+    <label>Solver</label>
+    <select id="solver"><option>greedy</option><option>alns</option><option>ilp</option>
+      <option>risk</option><option>impact</option><option>fifo</option></select>
+    <label>Time budget (s)</label><input id="budget" type="number" value="5">
+    <button class="btn" onclick="makePlan()">Plan</button>
+    <button class="btn" onclick="event_('forecast',{scale:1.2})">Forecast +20%</button>
+    <div id="planout"></div>
+  </section>
+
+  <section id="complaints-s">
+    <label>Complaint text</label>
+    <textarea id="ctext" rows="3">big gulmohar leaning on wires near 4th cross 27th main</textarea>
+    <button class="btn" onclick="complain()">Resolve</button><pre id="cout"></pre>
+  </section>
+
+  <section id="abst-s"><button class="btn" onclick="abstain()">Load review queue</button><div id="aout"></div></section>
+
+  <section id="replay-s">
+    <button class="btn" onclick="replay()">Replay storm (200 draws)</button><div id="rout"></div>
+  </section>
+
+  <section id="lab-s">
+    <button class="btn" onclick="lab('shortest-path')">Dijkstra vs ALT</button>
+    <button class="btn" onclick="lab('heaps')">Heaps</button>
+    <button class="btn" onclick="lab('matching')">Aho-Corasick vs KMP</button>
+    <pre id="lout"></pre>
+  </section>
+</aside>
+<div id="map"></div>
+<script>
+const map = L.map('map').setView([12.93, 77.58], 15);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution:'© OpenStreetMap'}).addTo(map);
+let treeLayer = L.layerGroup().addTo(map), routeLayer = L.layerGroup().addTo(map), lastPlan = null;
+const COLORS = ['#f43f5e','#22c55e','#eab308','#a855f7','#06b6d4','#f97316','#ec4899','#84cc16'];
+const $ = id => document.getElementById(id);
+const api = async (url, opt) => { const r = await fetch(url, opt); if (!r.ok) throw new Error(await r.text()); return r.json(); };
+const post = (url, body) => api(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body || {})});
+const table = (rows, cols) => '<table><tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr>' +
+  rows.map(r => '<tr>' + cols.map(c => `<td>${r[c] ?? ''}</td>`).join('') + '</tr>').join('') + '</table>';
+
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#tabs button, section').forEach(e => e.classList.remove('on'));
+  b.classList.add('on'); $(b.dataset.t + '-s').classList.add('on');
+});
+
+async function loadTrees() {
+  const fc = await api(`/trees?min_risk=${$('minp').value}&limit=3000`);
+  treeLayer.clearLayers();
+  const maxH = Math.max(...fc.features.map(f => f.properties.harm), 1e-9);
+  fc.features.forEach(f => {
+    const p = f.properties, [lon, lat] = f.geometry.coordinates;
+    L.circleMarker([lat, lon], {radius: 2 + 6 * p.harm / maxH, weight: 0, fillOpacity: .8,
+      fillColor: p.abstain ? '#94a3b8' : `hsl(${120 - 120 * Math.min(1, p.harm / maxH)},90%,50%)`})
+      .bindPopup(`#${p.id} ${p.species}<br>p=${p.p} w=${p.w}<br>${p.abstain ? 'ABSTAIN: ' + p.reason : ''}`)
+      .addTo(treeLayer);
+  });
+  $('treeinfo').textContent = `${fc.features.length} trees (grey = abstained → human review)`;
+}
+
+function drawPlan(p) {
+  lastPlan = p; routeLayer.clearLayers();
+  p.routes.forEach((r, k) => {
+    const pts = r.stops.map(s => [s.lat, s.lon]);
+    if (pts.length) L.polyline(pts, {color: COLORS[k % COLORS.length], weight: 3}).addTo(routeLayer);
+    r.stops.forEach((s, j) => L.circleMarker([s.lat, s.lon], {radius: 5, color: COLORS[k % COLORS.length]})
+      .bindPopup(`crew ${r.crew} stop ${j + 1}<br>tree ${s.tree_id} ETA ${s.eta_min} min<br>gain ${s.marginal_gain}`)
+      .on('contextmenu', () => event_('crew_report', {tree_id: s.tree_id})).addTo(routeLayer));
+  });
+  const stops = p.routes.flatMap(r => r.stops.map((s, j) => ({crew: r.crew, n: j + 1, ...s})));
+  $('planout').innerHTML = `<p>Plan ${p.plan_id} · ${p.solver} · objective <b>${p.objective}</b> · ${p.seconds}s
+    · <a href="/export/${p.plan_id}?format=csv">CSV</a> · <a href="/export/${p.plan_id}?format=gpx">GPX</a></p>
+    <div class="mut">Right-click a stop = crew report (re-plans)</div>` +
+    table(stops.slice(0, 60), ['crew', 'n', 'tree_id', 'eta_min', 'p', 'w', 'marginal_gain']);
+}
+
+async function makePlan() {
+  $('planout').textContent = 'solving…';
+  try { drawPlan(await post('/plan', {crews: +$('crews').value, storm_eta_h: +$('eta').value,
+    solver: $('solver').value, time_budget_s: +$('budget').value})); }
+  catch (e) { $('planout').textContent = e.message; }
+}
+async function event_(type, payload) {
+  try { drawPlan(await post('/events', {type, payload})); } catch (e) { alert(e.message); }
+}
+async function complain() {
+  const r = await post('/complaints', {text: $('ctext').value});
+  $('cout').textContent = JSON.stringify(r, null, 2);
+}
+async function abstain() {
+  const q = await api('/abstention');
+  $('aout').innerHTML = `<p>${q.length} trees routed to experts</p>` + table(q, ['tree_id', 'species', 'p', 'reason']);
+}
+async function replay() {
+  $('rout').textContent = 'simulating…';
+  const r = await api('/replay', {method: 'POST'});
+  const rows = Object.entries(r.planners).map(([k, m]) => ({planner: k,
+    harm: (+m.harm_captured_mc).toFixed(3), exact: (+m.harm_captured_exact).toFixed(3), reached: (+m.trees_reached).toFixed(3)}));
+  $('rout').innerHTML = `<p>storm ${r.storm_id}, ${r.crews} crews, ${r.lead_h} h lead</p>` +
+    table(rows, ['planner', 'harm', 'exact', 'reached']);
+}
+async function lab(name) { $('lout').textContent = 'running…'; $('lout').textContent = JSON.stringify(await api('/lab/' + name), null, 2); }
+
+const ws = new WebSocket(`ws://${location.host}/ws/plan/0`);
+ws.onmessage = m => { const p = JSON.parse(m.data); if (!lastPlan || p.plan_id !== lastPlan.plan_id) drawPlan(p); };
+loadTrees();
+</script>
+</body>
+</html>
