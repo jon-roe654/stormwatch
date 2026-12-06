@@ -19,7 +19,7 @@ dependencies = [
     "lightgbm>=4.3",
     "pulp>=2.8",
     "fastapi>=0.110",
-    "uvicorn>=0.29",
+    "uvicorn[standard]>=0.29",
     "opentelemetry-api>=1.46.1",  # fastapi 0.165 telemetry needs the new get_logger signature
     "pydantic>=2.6",
 ]

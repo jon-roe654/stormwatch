@@ -99,6 +99,7 @@ async function loadTrees() {
       .bindPopup(`#${p.id} ${p.species}<br>p=${p.p} w=${p.w}<br>${p.abstain ? 'ABSTAIN: ' + p.reason : ''}`)
       .addTo(treeLayer);
   });
+  if (fc.features.length && !window._fit) { window._fit = 1; map.fitBounds(fc.features.map(f => [f.geometry.coordinates[1], f.geometry.coordinates[0]])); }
   $('treeinfo').textContent = `${fc.features.length} trees (grey = abstained → human review)`;
 }
 
