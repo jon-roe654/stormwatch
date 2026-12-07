@@ -153,7 +153,13 @@ def download(bbox: tuple[float, float, float, float], cache_dir: Path) -> dict[s
     nodes, edges = graph_to_frames(G)
     # SPEC 5.2 uses hospitals within 8 km of a ward, so search a wider box than the roads.
     poi_bbox = expand_bbox(bbox, config.HOSPITAL_SEARCH_KM)
+    # Feature queries go to their own endpoint: the mirror can answer them with an empty
+    # result instead of an error, which would silently drop every hospital.
+    ox.settings.overpass_url = config.OVERPASS_POI_URL
     hospitals = features_to_points(_features(ox, poi_bbox, config.HOSPITAL_TAGS), "hospital")
+    if hospitals.empty:
+        raise RuntimeError("no hospitals within the search radius: the Overpass answer is "
+                           "incomplete (retry later or set STORMWATCH_OVERPASS_POI_URL)")
     fire = features_to_points(_features(ox, poi_bbox, config.FIRE_STATION_TAGS), "fire_station")
     w, s, e, n = bbox  # only hospitals inside the road graph's box get a graph node
     local = hospitals[hospitals["lon"].between(w, e) & hospitals["lat"].between(s, n)]

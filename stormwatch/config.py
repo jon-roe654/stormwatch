@@ -80,6 +80,9 @@ OSM_RETRY_WAIT_S = 15.0  # first backoff wait; doubles each attempt
 # STORMWATCH_OVERPASS_URL overrides it, an empty value means the OSMnx default.
 OVERPASS_URL: str | None = os.environ.get(
     "STORMWATCH_OVERPASS_URL", "https://overpass.kumi.systems/api") or None
+# Endpoint for hospital / fire-station / power-line feature queries (small; main server).
+OVERPASS_POI_URL: str = os.environ.get(
+    "STORMWATCH_OVERPASS_POI_URL", "https://overpass-api.de/api")
 # scripts/build_wards.py: whole-ward retries after a failure, waiting for Overpass to reset.
 WARD_BUILD_RETRIES = 2
 WARD_BUILD_COOLDOWN_S = 600.0
