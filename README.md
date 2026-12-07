@@ -42,6 +42,7 @@ networkx / SciPy (pytest + hypothesis tests).
 | E8 | Abstention | Mondrian conformal keeps **84%** of falls (screens 85%); severity Mondrian 87% (87%); weighted 72% (91%); marginal keeps 0% |
 | E9 | Calibration | LOSO AUROC 0.851-0.870; ECE 0.0108 -> 0.0019 |
 | E10 | Scalability | Dijkstra on 255,025 nodes in 52 ms; k-d build of 680,000 trees in 0.41 s |
+| City | Real-ward planning | 8 real OSM wards planned end to end in 23 s (2 low-priority workers); greedy <= 0.14 s per ward |
 <!-- results:end -->
 
 ## Setup (Windows, Python 3.11)

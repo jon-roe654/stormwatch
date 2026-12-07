@@ -347,8 +347,10 @@ census scale, fitted log--log slopes match theory: Dijkstra \slopeDij{} ($O(m\lo
 $k$-d build \slopeKd{} ($O(n\log n)$), lazy greedy \slopeGreedy, Dinic on grids \slopeDinic,
 Aho--Corasick build \slopeAc{} (dictionary overhead). Full SSSP on \eTenBigN{} nodes takes
 \eTenBigMs\,ms; a $k$-d tree over \eTenKdN{} trees builds in \eTenKdS\,s; ALT settles
-\eTenAltRatio$\times$ fewer nodes than Dijkstra at the largest size. City-scale planning is
-therefore feasible ward-by-ward in parallel.
+\eTenAltRatio$\times$ fewer nodes than Dijkstra at the largest size. On real OSM graphs, \cityWards{} Bengaluru wards (up to \cityNodesMax{} nodes;
+\cityTrees{} census trees near roads) are planned end to end, one low-priority process per ward
+and \cityWorkers{} at a time, in \cityWallS\,s on a laptop; the greedy plan itself takes at most
+\cityPlanMaxS\,s per ward, the rest is loading and instance building.
 
 \begin{figure*}[t]\centering
 \includegraphics[width=\textwidth]{e10_scalability.png}

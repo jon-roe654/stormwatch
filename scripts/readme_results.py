@@ -39,6 +39,8 @@ ROWS = [
     ("E9", "Calibration", "LOSO AUROC {aucIso}-{aucPrior}; ECE {ecePrior} -> {eceIso}"),
     ("E10", "Scalability", ("Dijkstra on {eTenBigN} nodes in {eTenBigMs} ms; k-d build of "
      "{eTenKdN} trees in {eTenKdS} s")),
+    ("City", "Real-ward planning", ("{cityWards} real OSM wards planned end to end in "
+     "{cityWallS} s ({cityWorkers} low-priority workers); greedy <= {cityPlanMaxS} s per ward")),
 ]
 
 
